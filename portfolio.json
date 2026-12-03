@@ -1,0 +1,7 @@
+{
+  "title": "Paddock",
+  "description": "A racing team management game: start in the Kart Cup and climb to the World Grand Prix. Sign drivers and sponsors, upgrade the car, and run every race live in 3D.",
+  "tags": ["React", "Three.js", "Simulation", "Game design"],
+  "port": 5179,
+  "order": 6
+}

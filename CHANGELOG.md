@@ -1,0 +1,162 @@
+# Changelog
+
+Paddock uses semantic versioning (MAJOR.MINOR.PATCH). Below 1.0.0 the game is in beta.
+
+## 0.7.0
+
+- Driver traits: every driver has one or two, shown on the driver cards, in the driver market, on the strategy screen and on the pit wall (hover for details):
+  - 🔥 **Aggressive**: attacks more often and more boldly, with more contact.
+  - 🎯 **Late braker**: overtakes stick much more often.
+  - 🧱 **The wall**: very hard to pass, and always covers the line.
+  - 🛞 **Tyre whisperer**: about 15% less tyre wear and cooler tyres.
+  - ⏱ **One-lap ace**: extra speed in qualifying.
+  - 🏁 **Race pace**: quicker over a race distance.
+  - 🚀 **Rocket starts**: great getaways, and fights from the first corners.
+  - 🧊 **Ice cool**: rarely makes mistakes.
+  - ⚠ **Error-prone**: fast, but more crashes.
+- Drivers in older saves get traits too (always the same ones for the same driver).
+- AI drivers make their own calls every couple of seconds, in their own style:
+  - They attack when they're close and have battery (aggressive drivers and late brakers more often), and defend under pressure (especially "the wall", and in the last laps).
+  - They save tyres that are going off and push in the last laps.
+- Pit stops cost less time: the time lost in the pit lane is cut by about 5 seconds in every series (to about 19 seconds in the World Grand Prix, close to real F1), and cars slow down less in the pit entry lane.
+- 🧪 Test lab (on the title screen): run a weekend at any circuit in any series with a throwaway test team.
+  - Set the car level (up to 100), drivers and staff maxed out, the number of race laps, the start position (qualify, front row or back row), whether to start at practice or the strategy screen, and your drivers' traits.
+  - A test overlay shows the frame rate, race time and cars in the pits. Nothing is saved.
+- Helicopter camera: smooth through corners. It stays locked on the car but swings round behind it gradually, instead of jerking round with every turn.
+
+## 0.6.0
+
+- Drivers race for position on the track instead of nose to tail on one line:
+  - Close behind another car, a driver picks a way past: up the inside of the next corner, round the outside, or switching from side to side. They show a nose there, and that's where the move happens.
+  - Defending drivers (on the 🛡 Defend order, or naturally good racers) cover that side.
+  - Overtakes now happen on the inside and round the outside.
+  - Drivers' racing lines differ: some use more of the track, some less.
+- Pit entry and exit lanes:
+  - A pit entry lane leaves the track about 330 m before the line, behind a solid white line. Cars that are pitting move over and slow down there, out of everyone's way.
+  - After the pit lane, an exit lane runs alongside the track for about 330 m. Cars come out at speed and merge when there's a gap, with no more waiting at the end of the pit lane.
+- Pit calls are made as the car reaches the pit entry. Call your driver in before that point; a later call means the next lap.
+- A car that has just been passed needs a few seconds before it can strike back, so positions don't swap back and forth.
+- ⚔ Attack retuned: about twice as many passes and around one place better at the finish on average (over 160 test races), without more contact per attempt.
+
+## 0.5.1
+
+- Fixed: a car that had just taken the chequered flag could still be hit (and retired) by a car behind, so it ended up both finished and out of the race.
+
+## 0.5.0
+
+- Team orders on the pit wall: tell each of your drivers how to race.
+  - **⚔ Attack**: go for the overtake. Overtake mode on the battery closes the gap, and the driver tries more often (and more bravely), with a better chance of making it stick. It drains the ERS, heats the tyres, and contact is more likely.
+  - **🛡 Defend**: cover the inside. Much harder to pass, but it uses battery and heats the tyres while under attack.
+  - **Hold**: hold position, no attacking (team orders, or saving the car).
+  - **Race**: the driver decides.
+- The pit wall shows what's happening ("Attacking HAM: overtake mode on", "Under attack: covering the inside", "Battery flat"), and race messages report your driver's attempts that don't stick.
+- Battles can start on the opening lap (once the field is through the first corners).
+- Overtakes are a little more likely overall.
+
+## 0.4.3
+
+- Fixed: cars drove through each other. A car now keeps a real distance (in metres) behind the car ahead, so in slow corners the queue bunches up nose to tail instead of overlapping.
+- Cars react to whoever is physically in front of them on the road, including backmarkers. Lapped cars get blue flags, move over and let the leaders through.
+- A move that doesn't stick: the attacker stays on its own line and drops back until there's room to tuck in behind.
+- Safe pit releases: a car waits at the end of the pit lane if another car is passing, so two cars never rejoin on top of each other.
+- Contact: a look up the inside sometimes ends in contact (more often between drivers with less racecraft). That usually means a damaged front wing (slower until the nose is changed, which adds 3 to 5 seconds to the stop) or a puncture, and sometimes a car out of the race and a safety car. AI cars come straight in for repairs; for your cars, it's your call on the pit wall.
+- A new automatic test checks that no two cars are ever inside each other during a race (tests/spacing-test.mjs).
+
+## 0.4.2
+
+- Fixed: crooked circuits. The real track data is a little wobbly and its points are unevenly spaced, which made kinks and zig-zags in the road. The layout is now re-spaced every 6 m and gently smoothed, so the track flows like the real one.
+- Fixed: walls, run-off and kerbs shooting across the track in long spikes. Any piece that would fold back on the inside of a corner is now left out.
+- Corner speeds retuned to the smoother tracks, so lap times are closer to the real ones (Monza about 1:20, Spa about 1:45).
+- The helicopter camera stays on its car at any playback speed.
+
+## 0.4.1
+
+- A real starting grid: a staggered box for every car, with a white line across the front, a line down the outside and the grid number painted on the track. Cars line up exactly in their boxes.
+- Practice starts in the garages: cars wait in their boxes (team-mates inside the garage), then head out down the pit lane one by one.
+- Better-looking circuits:
+  - Asphalt with patches and grain instead of a flat grey, and a rubbered-in racing line.
+  - A dark tarmac shoulder instead of the light grey strip, green painted run-off on the corners, then the gravel.
+  - Raised kerbs.
+  - Soft reflections on the cars (in the races and the showroom).
+  - Rounder, smoother trees, set back from the track.
+- Fixed: on tight corners, run-off and kerb strips on the inside could fold over and make big streaks.
+- Fixed: the TV camera could end up inside the pit building, or behind a tree.
+- Fixed: after practice, the race could start without the start lights, because the race reused the practice screen.
+- The marker ring under your cars is subtler, and hidden on the chase and in-car cameras.
+- The pit wall telemetry starts folded away so you see more of the race (▴ opens it).
+
+## 0.4.0
+
+- Free practice: every race weekend starts with practice (about seven laps; skip it if you want). Give each driver a programme on the pit wall:
+  - **Set-up work**: a faster car in qualifying and the race.
+  - **Long run**: learn how the tyres wear. You get less wear in the race, and exact tyre life on the strategy screen.
+  - **Quali sim**: fresh softs, flat out. Quicker in qualifying, with fewer mistakes.
+- Changing programme brings the car in for the right tyres. The practice timing screen ranks cars by best lap.
+- After the session a practice report shows times, laps and what each driver learned.
+- Every team runs a normal programme anyway, so practice only ever helps you.
+- The pits go on whichever side of the start straight has room. Where other parts of the circuit run close by, the pits are built more compactly, so the pit lane and garages no longer overlap the track. Trees and buildings are kept clear of the pits.
+- Crashes and breakdowns: a car that crashes now slides off into the run-off and spins to a stop, and a car with a mechanical failure coasts to the side of the track. Before, it jumped straight off the track.
+- Older saves: rounds still to come that were on the old made-up circuits move to real circuits.
+- Lap and sector times are exact (they were rounded to a quarter of a second, so some cars set identical times).
+
+## 0.3.1
+
+- Fixed: the whole field weaved side to side at the start. Now a car only weaves when it is right behind another car on a racing lap, and only on the straights.
+- Fixed: cars snapped from one side of the track to the other. A car can now only move across as fast as it could steer (a little sideways for every metre it travels), so line changes, overtakes and defending are smooth curves.
+- Cars point where they're going (along their actual path), and they turn in more gently.
+- The racing line is smoother: wide on entry, the apex, wide on exit, with no flicks.
+- Overtakes no longer jump the passing car forward at the end. The attacker carries enough extra speed to get cleanly past.
+- Fixed: cars looked like they were floating. The bodywork now sits low, with about 3 cm under the floor, the cars sit on the asphalt instead of below it, and every car has a soft contact shadow underneath. Sharper sun shadows (no gap between the car and its shadow).
+
+## 0.3.0
+
+- Real pit stops: the car brakes to the 80 km/h limit, drives down the pit lane, turns into its team's box and stops. The crew run out, jack the car up and change the tyres, then send it off down the lane to rejoin. Each team has its own painted box and crew in team kit. The TV camera switches to a pit-wall view during a stop, and the race message shows the stop time.
+- Racing lines: cars swing wide before a corner, clip the apex and run out on the exit, each driver with a slightly different line. They move across the track smoothly instead of jumping.
+- Overtakes are proper moves: the attacker weaves in the slipstream, pulls out, runs side by side for a few seconds and completes the pass, while the defender gives way to the other side. Sometimes the look up the inside doesn't stick and the attacker backs off.
+- Closer racing: cars follow nose to tail, and the pace gap across the field is smaller, so there are more trains and battles.
+- Cameras:
+  - Onboard is now the classic TV onboard from the top of the car, behind the driver's helmet.
+  - Driver is the driver's-eye view through the halo.
+  - Rear looks back at the chasing cars.
+  - The in-car views lean in the corners and buzz over the bumps.
+- Engine sound: a synthesised turbo V6 that follows the revs and the throttle, with turbo whine and wind noise. It's louder in the cockpit views, and a 🔊 button turns it on or off.
+- TV-style graphic: rev lights, throttle and brake bars, gear and speed.
+- Smaller mirrors and a thinner halo pillar.
+- Braking boards face the oncoming cars, so they read the right way round.
+- Fixed: a car with a time penalty is now classified in its correct place.
+
+## 0.2.1
+
+- Smoother car model: the bodywork curves smoothly from nose to tail with no visible facets, and the nose and tail tips are rounded.
+- Real wing profiles (aerofoils) for the front and rear wings.
+- Rounded edges on every part: endplates, fin, mirrors and pylons.
+- Rounder tyres, dished wheel rims with five spokes and a centre hub, and a smoother helmet and halo.
+- Added mirrors, sidepod and airbox intakes, and a fourth suspension arm on each wheel.
+- The nose number now reads from the front, like on a real car.
+- Fixed the Onboard camera, which was stuck behind the back of the driver's helmet. It now looks out from the driver's eyes, through the halo and past the mirrors, with a steering wheel in the cockpit.
+- The telemetry folds away automatically on the Onboard and T-cam views (the ▴ button brings it back).
+
+## 0.2.0
+
+- Real circuits: 26 real track layouts from open map data, under their real names, raced in calendar order.
+- Cars brake into corners and accelerate out of them, from about 330 km/h on the straights down to hairpin speed. Every circuit has its own speed profile, so Monza is fast and Monaco is slow.
+- New 3D cars: open-wheelers with wings, halo, a driver's helmet, racing numbers, and the tyre compound shown on the tyre walls.
+- Scenery for each place: forests, desert, mountains, the sea, city streets with buildings, and a night race under floodlights. Plus grandstands, trackside advertising, gravel traps, tyre walls, braking boards, the pit building with team garages, and grid boxes.
+- Start lights: five red lights, then lights out.
+- New cameras: Onboard (from the driver's seat) and T-cam. The chase camera is lower and closer. Cameras on the car shake a little at speed.
+- Live telemetry on the pit wall: tyre temperatures and pressures for all four tyres, tyre wear, fuel, the ERS battery, brake temperatures, sector times (purple and green), and the gap to the cars ahead and behind. The telemetry can be hidden.
+- Telemetry affects the race: cold or overheated tyres lose grip, and Push stops helping once the battery is flat.
+- A speed read-out (km/h and gear) for the car you're following.
+- 1x speed is now real time and the default.
+- Menus: the Titillium Web font, a 3D showroom of your car (title screen, new career, HQ), helmets in team colours for every driver, and country flags for the circuits.
+
+## 0.1.0 (first playable)
+
+- Career mode: pick a team name, colours and career length (short, medium or long).
+- Five series to climb: Kart Cup, Formula Rookie, Formula Pro, Formula Elite and the World Grand Prix. A top-3 finish in the teams' championship lets you move up.
+- Team HQ: budget, reputation, news, drivers and the driver market, car upgrades, staff, standings and the calendar.
+- Sponsors each season (pay per race plus a bonus target).
+- Race weekend: tyre strategy for each driver, qualifying, then the race.
+- Live 3D races with four cameras (TV, chase, helicopter, track map), 1x to 16x speed, live timing, and a pit wall to set push levels and call pit stops.
+- Eight fictional circuits.
+- Autosave in three slots.
