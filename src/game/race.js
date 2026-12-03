@@ -10,6 +10,8 @@ import { pointAt } from './geometry.js'
 import { has } from './traits.js'
 import { makeRng } from './rng.js'
 import { TYRES, PUSH, POINTS } from './series.js'
+import { say, sayAll } from './radio.js'
+import { CAR_LEN_M, CAR_WIDTH_M, alongGap, boxOf } from './hitbox.js'
 
 const DT = 0.25 // simulation step, seconds
 const GAP = 0.24 // the closest (in seconds) a car can follow the one ahead when it can't pass
@@ -73,6 +75,8 @@ export function createRace({ series, track, entrants, laps = series.laps, seed =
     fastest: null, // { id, time, lap }
     events: [],
     eventId: 0,
+    radio: [], // team radio: what your drivers and the pit wall say (see radio.js)
+    radioId: 0,
     rng: 0,
     cars: entrants.map((e, i) => ({
       ...e,
@@ -103,6 +107,7 @@ export function createRace({ series, track, entrants, laps = series.laps, seed =
       penalty: 0,
       battle: 0,
       lane: 0, // sideways position for the 3D view (-1 .. 1), when side by side
+      off: 0, // how far across (metres) the car has actually steered towards that lane: it can only move over so fast
       passFx: 0,
       move: null, // an overtaking move in progress: { on: id, side, t, success }
       order: null, // from the pit wall: 'attack' (go for the overtake), 'defend', 'hold' (no attacking), or null
@@ -137,6 +142,7 @@ export function createRace({ series, track, entrants, laps = series.laps, seed =
   }
   race.rng = rng.state
   race.order = race.cars.map((c) => c.id)
+  if (!race.practice) for (const car of race.cars) say(race, car, 'grid', { pos: car.grid })
   return race
 }
 
@@ -239,6 +245,8 @@ function recordSector(race, car, k, time) {
 // would drive into each other. Side by side (a move in progress) they can overlap end to end.
 const FOLLOW_M = 9 // nose to tail, plus a little room
 const ALONGSIDE_M = 2.5
+const LANE_M = 3.4 // metres across the track for a lane of 1 (the same as the 3D view)
+const STEER = 0.075 // metres a car can move sideways for every metre it drives (the same as the 3D view)
 function gapShare(race, ahead, metres) {
   const g = race.geo
   if (!g) return GAP / race.baseLap
@@ -258,6 +266,7 @@ function contact(race, a, b, rng) {
   }
   victim.damage = rng.chance(0.3) ? { kind: 'puncture', pace: 0.06 } : { kind: 'front wing', pace: rng.range(0.008, 0.02) }
   addEvent(race, 'contact', `Contact! ${a.driver.short} and ${b.driver.short} touch: ${victim.driver.short} has a damaged ${victim.damage.kind === 'puncture' ? 'tyre' : 'front wing'}`, victim.id)
+  say(race, victim, 'damage', { part: victim.damage.kind === 'puncture' ? 'tyre' : 'front wing' })
 }
 
 const running = (c) => !c.finished && !c.dnf
@@ -304,9 +313,11 @@ function retire(race, car, reason, rng) {
   car.dnf = reason
   car.total = null
   addEvent(race, 'dnf', `${car.driver.short} is out: ${reason}`, car.id)
+  say(race, car, reason === 'Crash' || reason === 'Collision' ? 'crash' : 'breakdown', { part: reason.toLowerCase() })
   if (!race.sc && !race.checkered && (reason === 'Crash' || reason === 'Collision' ? rng.chance(0.75) : rng.chance(0.3))) {
     race.sc = { untilLap: leaderLap(race) + rng.int(2, 3) }
     addEvent(race, 'sc', 'Safety car!')
+    sayAll(race, 'sc')
   }
 }
 
@@ -325,7 +336,10 @@ function crossLine(race, car, rng, at = race.t) {
     if (car.lap > 1 && (car.bestLap === null || time < car.bestLap)) car.bestLap = time
     if (car.lap > 1 && !race.sc && (race.fastest === null || time < race.fastest.time)) {
       race.fastest = { id: car.id, time, lap: car.lap }
-      if (car.lap > 3) addEvent(race, 'fastest', `Fastest lap: ${car.driver.short} ${fmtLap(time)}`, car.id)
+      if (car.lap > 3) {
+        addEvent(race, 'fastest', `Fastest lap: ${car.driver.short} ${fmtLap(time)}`, car.id)
+        say(race, car, 'fastest')
+      }
     }
   }
   car.tyreAge += 1
@@ -344,6 +358,8 @@ function crossLine(race, car, rng, at = race.t) {
       addEvent(race, 'penalty', `${car.driver.short}: +25s, didn't use two tyre types`, car.id)
     }
     race.finishOrder.push(car.id)
+    const place = race.finishOrder.length
+    say(race, car, place === 1 ? 'win' : place <= 3 ? 'podium' : place <= 10 ? 'points' : 'finishLow', { pos: place })
     return
   }
 
@@ -357,6 +373,18 @@ function crossLine(race, car, rng, at = race.t) {
   if (race.sc && leaderLap(race) > race.sc.untilLap) {
     race.sc = null
     addEvent(race, 'sc', 'Safety car in: green flag!')
+    sayAll(race, 'scEnd')
+  }
+
+  // team radio, once a lap: tyres going off, the gap to the car ahead, the last lap
+  if (car.isPlayer) {
+    if (car.tyreAge > TYRES[car.tyre].life * race.laps * 0.8 && car.warnedStint !== car.stops) {
+      car.warnedStint = car.stops
+      say(race, car, 'tyres')
+    }
+    if (race.laps - car.lap === 1) say(race, car, 'lastLap')
+    const rival = car.chasing && !race.sc ? race.cars.find((o) => o.id === car.chasing) : null
+    if (rival) say(race, car, 'gapAhead', { r: rival.driver.short, gap: ((rival.progress - car.progress) * race.baseLap).toFixed(1) })
   }
 
   // pit stops: decided at the pit entry, before the line (see pitCall); the car is already in the entry lane
@@ -365,6 +393,15 @@ function crossLine(race, car, rng, at = race.t) {
   car.pitNext = null
   car.entering = false
   car.lapTime = lapTimeFor(race, car, rng)
+}
+
+// the tyre a car will put on at its next stop (for the radio call: the same choice startPit makes)
+function stopTyre(race, car) {
+  if (car.boxNext) return car.boxNext
+  const next = car.plan.find((s) => s.lap >= car.lap + 1)
+  if (next) return next.tyre
+  const lapsLeft = race.laps - (car.lap + 1)
+  return lapsLeft <= TYRES.soft.life * race.laps ? 'soft' : lapsLeft <= TYRES.medium.life * race.laps ? 'medium' : 'hard'
 }
 
 // Should this car come in at the end of this lap? Decided as it reaches the pit entry. `lap` is the lap it's
@@ -462,6 +499,7 @@ export function stepRace(race, seconds) {
     for (const car of order) {
       car.passFx = Math.max(0, car.passFx - dt)
       updateTelemetry(race, car, dt)
+      if (car.isPlayer && !race.practice && car.push === 'push' && car.ers <= 0) say(race, car, 'ers')
       if (!car.isPlayer && !race.practice) aiTactics(race, car, rng)
       // where the driver wants to be across the track: looking up the inside (or round the outside) of the car ahead,
       // covering the line when someone's attacking, otherwise back on the racing line
@@ -516,12 +554,14 @@ export function stepRace(race, seconds) {
         const behind = g > 0.5 && 1 - g > 0.0016
         const done = !target || !running(target) || target.pitTimer > 0 || behind
         // a move that didn't stick: stay alongside (on its own line) and drop back until there's room to tuck in
-        if (!done && !mv.success && mv.t <= 0 && g < gapShare(race, { progress: car.progress + g }, FOLLOW_M)) {
+        // (whichever of the two is slightly ahead: the line is only given up once they're a car length apart, either way)
+        if (!done && !mv.success && mv.t <= 0 && Math.min(g, 1 - g) < gapShare(race, { progress: car.progress + g }, FOLLOW_M)) {
           mv.t = 0.25
-          speed *= 0.985
+          speed *= g > 0.5 ? 1.01 : 0.985
         }
         if (done || mv.t <= 0) {
-          if (!done && mv.success) car.progress += Math.max(0, g + 0.0016) // completes the move
+          // completes the move (only if the two are in different lines: otherwise it can't get past, and just gives up)
+          if (!done && mv.success && target && Math.abs((car.off ?? 0) - (target.off ?? 0)) > CAR_WIDTH_M) car.progress += Math.max(0, g + 0.0016)
           car.move = null
         }
       }
@@ -553,7 +593,9 @@ export function stepRace(race, seconds) {
       if (A && gA < 0.5 && !car.merging && !car.entering) {
         const aheadP = car.progress + gA // where the car ahead is, in this car's lap count
         const lapping = Math.round(A.progress - aheadP) < 0 // it's a lap (or more) down: it lets this car by
-        const alongside = car.move && !car.move.success
+        // only side by side once it has really steered across: until then the two are still in the same line
+        const apart = Math.abs((car.off ?? 0) - (A.off ?? 0)) > CAR_WIDTH_M
+        const alongside = car.move && apart
         const minGap = gapShare(race, { progress: aheadP }, alongside ? ALONGSIDE_M : FOLLOW_M)
         const limit = aheadP - minGap
         const gapS = gA * race.baseLap
@@ -578,8 +620,8 @@ export function stepRace(race, seconds) {
         // overtake mode: an attacking car with battery left closes in on the car ahead
         const attacking = car.order === 'attack' && car.ers > 5 && !race.sc
         if (attacking && car.chasing) next = car.progress + speed * 1.005 * dt
-        if (car.move?.success && car.move.on === A.id) {
-          // going past: not held up
+        if (car.move?.success && car.move.on === A.id && apart) {
+          // going past, and now alongside: not held up
         } else if (next > limit) {
           if (lapping && !race.sc) {
             // blue flags: the backmarker moves over and lets the leaders through
@@ -614,7 +656,11 @@ export function stepRace(race, seconds) {
                 car.move = { on: A.id, side, t: t + 0.5, success: true, boost }
                 car.passFx = 3
                 A.battle = Math.max(A.battle, 6) // the passed car needs a few seconds before it can strike back
-                if (!race.practice) addEvent(race, 'overtake', `${car.driver.short} passes ${A.driver.short}`, car.id)
+                if (!race.practice) {
+                  addEvent(race, 'overtake', `${car.driver.short} passes ${A.driver.short}`, car.id)
+                  say(race, car, 'pass', { r: A.driver.short })
+                  say(race, A, 'passed', { r: car.driver.short })
+                }
               } else if (rng.chance(attack ? 0.6 : 0.45)) {
                 // a look up the inside that doesn't stick: alongside for a moment, then back in line
                 car.move = { on: A.id, side, t: rng.range(1.2, 2.2), success: false }
@@ -625,11 +671,70 @@ export function stepRace(race, seconds) {
               }
             }
           }
-          if (!(car.move?.success && car.move.on === A.id)) next = Math.max(car.progress, Math.min(next, limit))
+          if (!(car.move?.success && car.move.on === A.id && apart)) next = Math.max(car.progress, Math.min(next, limit))
         }
       }
       const prevProg = car.progress
       const before = Math.floor(car.progress)
+      if (race.geo && !car.entering && !car.merging) {
+        // HITBOXES (see hitbox.js). Whatever was decided above, a car's box never goes into another car's box:
+        // 1) it is held back behind a car that is in its line, 2) it won't steer over into a car that's beside it.
+        const g = race.geo
+        const cur = car.off ?? 0
+        const d0 = distanceAt(g, prevProg) * g.length
+        const me = { d: d0, off: cur }
+        // only cars within about 120 m matter (a step is at most a few tens of metres): the rest are skipped, which keeps this cheap
+        const near = 120 / g.length
+        const others = onTrack.filter((o) => {
+          if (o === car || o.entering || o.merging || o.pitTimer > 0) return false
+          const gp = frac(o.progress - prevProg)
+          return gp < near || gp > 1 - near
+        })
+        // where it steers to over this step (a step is a lot of road: it can only move over so fast)
+        const boxes = others.map((o) => boxOf(g, o))
+        const steer = (to) => {
+          const dTo = distanceAt(g, to) * g.length
+          const travel = Math.max(0, Math.min(60, dTo - d0))
+          const step = travel * STEER + dt * 0.05
+          let cand = cur + Math.max(-step, Math.min(step, car.lane * LANE_M - cur))
+          const meTo = { d: dTo, off: cur }
+          for (let i = 0; i < others.length; i++) {
+            const o = others[i]
+            const ob = boxes[i]
+            const g0 = alongGap(g, me, ob)
+            const g1 = alongGap(g, meTo, ob)
+            if (Math.min(Math.abs(g0), Math.abs(g1)) > CAR_LEN_M + 1 && g0 * g1 > 0) continue // not near, and not driving past it
+            const now = Math.abs(cur - (o.off ?? 0))
+            const then = Math.abs(cand - (o.off ?? 0))
+            if (then < CAR_WIDTH_M && then < now) cand = cur // holds its line until the other car is clear
+          }
+          return cand
+        }
+        let cand = steer(next)
+        for (let i = 0; i < others.length; i++) {
+          const o = others[i]
+          const gapNow = frac(o.progress - prevProg)
+          if (gapNow > 0.5) continue // behind
+          if (Math.abs(cand - (o.off ?? 0)) >= CAR_WIDTH_M) continue // in a different line: not in the way
+          // the nose of this car stays a car length (plus the margin) off the other's tail, measured in real metres
+          const oD = boxes[i]
+          const room = (p) => alongGap(g, { d: distanceAt(g, p) * g.length, off: 0 }, oD) // metres from here to the other car
+          if (room(next) >= CAR_LEN_M + 0.8) continue
+          let lo = prevProg
+          let hi = next
+          if (room(lo) < CAR_LEN_M + 0.8) next = prevProg // already too close: stand off, let it pull away
+          else {
+            for (let i = 0; i < 10; i++) {
+              const mid = (lo + hi) / 2
+              if (room(mid) >= CAR_LEN_M + 0.8) lo = mid
+              else hi = mid
+            }
+            next = lo
+          }
+          cand = steer(next) // it travels less now, so it steers over less
+        }
+        car.off = cand
+      }
       car.progress = next
       if (Math.floor(next) > before && before >= 0) {
         // the exact moment it crossed the line, between the last step and this one (so lap times aren't rounded)
@@ -646,7 +751,10 @@ export function stepRace(race, seconds) {
             if (car.boxNext) car.pitNext = { reason: '' }
           } else {
             const why = pitCall(race, car, car.lap + 1)
-            if (why !== null) car.pitNext = { reason: why }
+            if (why !== null) {
+              car.pitNext = { reason: why }
+              say(race, car, 'box', { tyre: TYRES[stopTyre(race, car)].name })
+            }
           }
         }
         car.entering = !!car.pitNext && frac(car.progress) >= race.pitEntry
@@ -668,15 +776,29 @@ export function stepRace(race, seconds) {
 export function command(race, id, cmd) {
   const car = race.cars.find((c) => c.id === id)
   if (!car || !running(car)) return race
-  if (cmd.push) car.push = cmd.push
-  if (cmd.order !== undefined) car.order = cmd.order // 'attack' | 'defend' | 'hold' | null
-  if (cmd.box !== undefined) car.boxNext = cmd.box // a tyre name, or null to cancel
+  if (cmd.push) {
+    const was = car.push
+    car.push = cmd.push
+    if (was !== cmd.push) say(race, car, cmd.push === 'push' ? 'pushOn' : cmd.push === 'save' ? 'saveOn' : 'normalOn')
+  }
+  if (cmd.order !== undefined) {
+    const was = car.order ?? null
+    car.order = cmd.order // 'attack' | 'defend' | 'hold' | null
+    if (was !== (cmd.order ?? null)) say(race, car, cmd.order ?? 'raceOn')
+  }
+  if (cmd.box !== undefined) {
+    const was = car.boxNext
+    car.boxNext = cmd.box // a tyre name, or null to cancel
+    if (cmd.box) say(race, car, 'boxAck', { tyre: TYRES[cmd.box].name })
+    else if (was) say(race, car, 'boxCancel')
+  }
   if (cmd.program && race.practice) {
     // practice: switch programme. The car pits for the tyres the programme needs.
     car.program = cmd.program
     car.push = PROGRAMMES[cmd.program].push
     const want = cmd.program === 'quali' ? 'soft' : cmd.program === 'long' ? (car.tyre === 'soft' ? 'medium' : car.tyre) : car.tyre
     car.boxNext = want !== car.tyre || cmd.program === 'quali' ? want : null
+    say(race, car, cmd.program === 'quali' ? 'progQuali' : cmd.program === 'long' ? 'progLong' : 'progSetup')
   }
   return race
 }

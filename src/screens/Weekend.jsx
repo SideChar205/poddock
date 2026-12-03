@@ -36,6 +36,7 @@ export default function Weekend({ career: c, setCareer, onDone, test = null }) {
   const [race, setRace] = useState(null)
   const [res, setRes] = useState(null)
   const [after, setAfter] = useState(null)
+  const [radioLog, setRadioLog] = useState([]) // the race's team radio, shown with the results
   const mine = c.team.drivers.map((id) => c.drivers[id])
 
   const startPractice = () => {
@@ -76,6 +77,7 @@ export default function Weekend({ career: c, setCareer, onDone, test = null }) {
     const out = results(r)
     const next = C.applyResults(c, out)
     setRes(out)
+    setRadioLog([...(r.radio ?? [])])
     setAfter(next)
     setCareer(next) // saved straight away
     setStep('results')
@@ -321,6 +323,20 @@ export default function Weekend({ career: c, setCareer, onDone, test = null }) {
               </div>
             </section>
           </div>
+          {radioLog.length > 0 && (
+            <section className="card">
+              <h3>Team radio</h3>
+              <div className="radio-log">
+                {radioLog.map((m) => (
+                  <div key={m.id} className={`radio-msg ${m.who} ${m.mood}`}>
+                    <span className="radio-who">{m.who === 'team' ? '📻' : '🎙'} {m.name}</span>
+                    <span className="radio-text">{m.text}</span>
+                    <span className="radio-lap">L{m.lap}</span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
         </div>
       )}
     </div>

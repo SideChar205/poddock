@@ -2,6 +2,46 @@
 
 Paddock uses semantic versioning (MAJOR.MINOR.PATCH). Below 1.0.0 the game is in beta.
 
+## 0.11.0
+
+- Car hitboxes: every car is now a 5.6 m by 2.0 m box on the track (new `src/game/hitbox.js`), and the race uses it to decide whether two cars can be in the same place.
+- Fixed cars driving through each other (three cars piled on top of one another in an overtaking battle). The causes:
+  - a car in an overtaking move could close to side-by-side distance before it had actually steered across;
+  - a failed move ended while the two cars were still level, and both swung back into the same line;
+  - a car could steer across into a car beside it, or finish a pass by jumping forward through it.
+- Now a car is held back behind any car in its line, never steers into a car beside it, and only completes a pass once it is really in a different line. The 3D view draws the car where the race says it is.
+- The spacing test now checks the real hitboxes for every pair of cars, including during moves and behind the safety car: no overlaps in 10 races (it was 108 overlapping moments in the same races before).
+
+## 0.10.0
+
+- The game can now be hosted on Vercel, with saves in MongoDB (Atlas): one document per player and slot.
+  - New `api/[...path].js` serverless function with the same routes as before, so the game itself didn't change.
+  - Set `MONGODB_URI` (and optionally `MONGODB_DB`, default `paddock`) to use it. Locally, setting `MONGODB_URI` also makes `npm run dev` use MongoDB; without it, saves stay as JSON files in `data/`.
+- New automatic test for the MongoDB store (tests/mongo-test.mjs, uses a fake collection, no database needed).
+
+## 0.9.0
+
+- Saves now go to a database on the game server: plain JSON files, one per player and slot (`data/players/<player>/slot-1.json`).
+  - They survive clearing the browser, and follow the player to any device that opens the game.
+  - Each write is atomic, and the save before the last one is kept as `slot-N.json.bak`. A damaged save loads from its backup.
+  - You can open, copy, back up or edit a save with any text editor. The `data` folder is not part of the git repository.
+- Players: a name box on the title screen (every name has its own three slots). Type a new name and press "Switch player".
+- The title screen shows where saves go (the game server, or this browser only), and warns if the last save failed.
+- No server (for example the game on plain static hosting, or the server is down)? Saves go to the browser's storage instead, so nothing is lost.
+- Saves from before this version (in the browser's storage, under the old key) are not moved across: new careers start fresh.
+- A new automatic test checks the save database (tests/save-test.mjs).
+
+## 0.8.0
+
+- 📻 Team radio: hear how your drivers and the pit wall talk to each other.
+  - A radio panel on the right of the race screen shows the latest messages, with a green light while someone is on air (▾ folds it away; click a message to follow that driver with the camera).
+  - The pit wall calls the box, safety cars, the last lap and the gap to the car ahead. Your drivers report tyres going off, a flat battery, damage, overtakes (made and suffered), crashes and breakdowns, and talk when they finish.
+  - Everything you tell them on the pit wall gets an answer: push, save, attack, defend, hold, box and practice programmes.
+  - Drivers have a voice from their traits: ice cool drivers stay calm, aggressive and error-prone ones get fiery (and grumble at a "hold position" order), everyone else is plain and to the point.
+  - After the race, the full radio log is shown with the results.
+  - The radio never changes how a race plays out: the same seed gives the same race with or without it.
+- A new automatic test checks the radio (tests/radio-test.mjs).
+
 ## 0.7.0
 
 - Driver traits: every driver has one or two, shown on the driver cards, in the driver market, on the strategy screen and on the pit wall (hover for details):

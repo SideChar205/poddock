@@ -1,11 +1,11 @@
-// Cars must never sit inside each other: on the road, a car is at least a car length behind the one ahead,
-// unless the two are side by side in an overtaking move.
+// Cars have hitboxes (src/game/hitbox.js: 5.6 m by 2.0 m, laid along the track). No two cars' boxes may ever overlap,
+// during overtaking moves, side by side, behind the safety car, anywhere, apart from cars in the pit lane / pit entry and exit.
 import * as C from '../src/game/career.js'
 import { createRace, stepRace, qualifying } from '../src/game/race.js'
-import { distanceAt } from '../src/game/profile.js'
+import { carsOverlap, boxOf, alongGap, CAR_LEN_M, CAR_BODY_M } from '../src/game/hitbox.js'
 import { SERIES } from '../src/game/series.js'
 import { SEASON_TRACKS } from '../src/game/tracks.js'
-let pass = 0, fail = 0, worst = Infinity
+let pass = 0, fail = 0, closest = Infinity, steps = 0, moves = 0
 const ok = (c, m) => { if (c) pass++; else { fail++; if (fail < 8) console.log('FAIL', m) } }
 for (let r = 0; r < 10; r++) {
   let c = C.newCareer({ teamName: 'T', color: '#e11d48', color2: '#fde047', length: 'short', slot: 1 })
@@ -22,22 +22,21 @@ for (let r = 0; r < 10; r++) {
   let bad = 0
   for (let k = 0; k < 4000 && !race.done; k++) {
     stepRace(race, 0.5)
-    const run = race.cars.filter((x) => !x.dnf && !x.finished && x.pitTimer <= 0 && x.progress > 0)
-    for (const a of run) for (const b of run) {
-      if (a === b || a.move || b.move || a.merging || b.merging || a.entering || b.entering) continue
-      const da = distanceAt(g, a.progress) * g.length
-      const db = distanceAt(g, b.progress) * g.length
-      let d = Math.abs(da - db)
-      d = Math.min(d, g.length - d)
-      if (Math.abs(a.lane - b.lane) > 0.5) continue // side by side
-      worst = Math.min(worst, d)
-      if (d < 5.6) {
+    const run = race.cars.filter((x) => !x.dnf && !x.finished && x.pitTimer <= 0 && x.progress > 0.02 && !x.merging && !x.entering)
+    steps++
+    for (let i = 0; i < run.length; i++) for (let j = i + 1; j < run.length; j++) {
+      const a = run[i], b = run[j]
+      const gap = Math.abs(alongGap(g, boxOf(g, a), boxOf(g, b)))
+      if (Math.abs((a.off ?? 0) - (b.off ?? 0)) < CAR_BODY_M) closest = Math.min(closest, gap) // in the same line: how close nose to tail
+      if (carsOverlap(g, a, b)) {
         bad++
-        if (bad <= 2) console.log('  ', track.id, 't', race.t, a.driver.short, b.driver.short, 'd', d.toFixed(2), 'lanes', a.lane.toFixed(2), b.lane.toFixed(2), 'laps', a.lap, b.lap, 'sc', !!race.sc, 'prog', a.progress.toFixed(4), b.progress.toFixed(4))
+        if (a.move || b.move) moves++
+        if (bad <= 2) console.log('  ', track.id, 't', race.t, a.driver.short, b.driver.short, 'along', gap.toFixed(2), 'across', Math.abs(a.off - b.off).toFixed(2), 'lap', a.lap, 'sc', !!race.sc, 'moves', !!a.move, !!b.move)
       }
     }
   }
-  ok(bad === 0, `${track.id}: ${bad} moments with cars inside each other`)
+  ok(bad === 0, `${track.id}: ${bad} moments with two cars' hitboxes overlapping`)
 }
-console.log('closest nose-to-tail gap (m):', worst.toFixed(2))
+console.log('closest nose-to-tail in the same line (m):', closest.toFixed(2), '(a car is', CAR_LEN_M, 'm long)')
 console.log(pass, 'passed', fail, 'failed')
+if (fail) process.exit(1)

@@ -48,6 +48,8 @@ export default function RaceView({ race: initial, trackDef, onFinish, debug = fa
   const [boxFor, setBoxFor] = useState(null) // which of your drivers is choosing tyres for a stop
   const [toasts, setToasts] = useState([])
   const [compact, setCompact] = useState(true) // the telemetry starts folded away, to see more of the race (▴ opens it)
+  const [radioOpen, setRadioOpen] = useState(true) // the team radio panel
+  const radioListRef = useRef(null)
   const seenEvent = useRef(0)
   // the start: five red lights come on one by one, then all go out
   const startRef = useRef({ phase: initial.t > 0 || initial.practice ? 'racing' : 'lights', at: null, lit: 0, hold: 0.6 + Math.random() * 1.4 })
@@ -180,6 +182,15 @@ export default function RaceView({ race: initial, trackDef, onFinish, debug = fa
   const flag = race.done ? 'finished' : race.checkered ? 'checkered' : race.sc ? 'sc' : 'green'
   const followed = race.cars.find((c) => c.id === follow)
   const fl = live.current[follow]
+  const radioMsgs = (race.radio ?? []).slice(-8)
+  const radioLive = radioMsgs.length > 0 && race.t - radioMsgs.at(-1).t < 5 // "on air" for a few seconds after a message
+  const radioLast = radioMsgs.at(-1)?.id
+
+  // keep the newest radio message in view
+  useEffect(() => {
+    const el = radioListRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [radioLast, radioOpen])
 
   const setSpeedTo = (s) => {
     speedRef.current = s
@@ -315,6 +326,27 @@ export default function RaceView({ race: initial, trackDef, onFinish, debug = fa
             <span className="toast-lap">L{e.lap}</span> {e.text}
           </div>
         ))}
+      </div>
+
+      {/* team radio: your drivers and the pit wall talking */}
+      <div className="radio">
+        <button className="radio-head" onClick={() => setRadioOpen((v) => !v)} title={radioOpen ? 'Hide the team radio' : 'Show the team radio'}>
+          <span className={`radio-dot${radioOpen && radioLive ? ' on' : ''}`} /> TEAM RADIO <em>{radioOpen ? '▾' : '▴'}</em>
+        </button>
+        {radioOpen && (
+          <div className="radio-list" ref={radioListRef}>
+            {radioMsgs.length === 0 && <div className="radio-empty">Quiet on the radio…</div>}
+            {radioMsgs.map((m) => (
+              <button key={m.id} className={`radio-msg ${m.who} ${m.mood}`} style={{ '--c': race.cars.find((c) => c.id === m.car)?.color }} onClick={() => followCar(m.car)} title="Follow this driver">
+                <span className="radio-who">
+                  {m.who === 'team' ? '📻' : <i className="radio-chip" />} {m.name}
+                </span>
+                <span className="radio-text">{m.text}</span>
+                <span className="radio-lap">{practice ? '' : `L${m.lap}`}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* the followed car: TV-style speed graphic */}

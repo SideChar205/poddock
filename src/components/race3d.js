@@ -339,7 +339,7 @@ export function createScene(canvas, { trackDef, cars }) {
     const weave = c.chasing && !c.move && c.lap > 0 ? Math.sin(clock * 0.9 + (c.grid ?? 0) * 2.3) * 0.7 * straight : 0
     // drivers don't all take the same line: some use more of the track, some less
     const style = 0.82 + ((((c.grid ?? 1) * 37) % 10) / 10) * 0.32
-    let want = racingLine(d) * lineW * style + own + weave + c.lane * 3.4 + grid
+    let want = racingLine(d) * lineW * style + own + weave + (c.off ?? c.lane * 3.4) + grid
     // in the pit entry or exit lane, alongside the track
     const inLane = c.entering || c.merging
     if (inLane) want = inside * LANE_IN
