@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import * as C from '../game/career.js'
 import { SERIES, TYRES } from '../game/series.js'
+import { raceLaps } from '../game/tracks.js'
 import { createRace, qualifying, results, fmtLap, baseLapTime } from '../game/race.js'
 import RaceView, { TyreDot } from '../components/RaceView.jsx'
 import { TrackCard, MoneyLines } from './HQ.jsx'
@@ -27,9 +28,10 @@ function checkPlan(plan, laps) {
 export default function Weekend({ career: c, setCareer, onDone, test = null }) {
   // test lab: custom race length, start position, and where the weekend starts
   const baseSeries = SERIES[c.series]
-  const series = test?.laps ? { ...baseSeries, laps: test.laps } : baseSeries
   // fixed for the whole weekend (the career moves on to the next round when the race ends)
   const [track] = useState(() => C.nextTrack(c))
+  // the race runs the official number of laps on an official circuit (the test lab can still set its own)
+  const series = { ...baseSeries, laps: test?.laps || raceLaps(baseSeries, track) }
   const [round] = useState(c.round)
   const presets = useMemo(() => C.strategyPresets(series.laps), [series.laps])
   const [step, setStep] = useState(test?.start ?? 'practice')
@@ -115,7 +117,10 @@ export default function Weekend({ career: c, setCareer, onDone, test = null }) {
           <div className="muted small">
             {series.name} · Round {round + 1} of {c.calendar.length}
           </div>
-          <h1>{track.name}</h1>
+          <h1>
+            {track.name}
+            {track.official && <span className="official-tag" title="Set up from the official Formula 1 data: numbered turns, sectors, DRS and the speed trap">OFFICIAL</span>}
+          </h1>
         </div>
         <ol className="wk-steps">
           {[

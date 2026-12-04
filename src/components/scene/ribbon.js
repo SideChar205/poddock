@@ -1,6 +1,7 @@
 // Strips and walls that follow the track, and quick "how close is the track?" checks.
 import * as THREE from 'three'
 import { pointAt } from '../../game/geometry.js'
+import { bridgeHeight } from '../../game/elevation.js'
 
 export const TRACK_WIDTH = 14
 
@@ -27,7 +28,8 @@ export function ribbon(track, f0, f1, off1, off2, opts = {}) {
     const o2 = typeof off2 === 'function' ? off2(f) : off2
     const a = [p.x + p.nx * o1, p.y + p.ny * o1]
     const b = [p.x + p.nx * o2, p.y + p.ny * o2]
-    pos.push(a[0], y, a[1], b[0], y, b[1])
+    const hy = y + bridgeHeight(track.bridge, f)
+    pos.push(a[0], hy, a[1], b[0], hy, b[1])
     uv.push(0, dist / (opts.uvScale ?? 10), 1, dist / (opts.uvScale ?? 10))
     if (opts.colorAt) {
       const c = opts.colorAt(f, dist)
@@ -95,7 +97,8 @@ export function wall(track, f0, f1, off, y0, y1, opts = {}) {
     const o = typeof off === 'function' ? off(f) : off
     const x = p.x + p.nx * o
     const z = p.y + p.ny * o
-    pos.push(x, y0, z, x, y1, z)
+    const hb = bridgeHeight(track.bridge, f)
+    pos.push(x, y0 + hb, z, x, y1 + hb, z)
     const u = ((opts.flipU ? -1 : 1) * dist) / (opts.uvScale ?? 40)
     uv.push(u, 0, u, 1)
     ok.push(!opts.keep || opts.keep(x, z, f))

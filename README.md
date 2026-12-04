@@ -59,12 +59,12 @@ Saves are keyed by player name only, with no password, so on a public URL anyone
 
 | Folder | What's in it |
 |---|---|
-| `src/game/` | The game itself, no React: the race simulation (`race.js`) and car hitboxes (`hitbox.js`), the career (`career.js`), weather (`weather.js`), car set-ups (`setup.js`), driver traits (`traits.js`), series, tracks, names, saving |
+| `src/game/` | The game itself, no React: the race simulation (`race.js`) and car hitboxes (`hitbox.js`), the career (`career.js`), weather (`weather.js`), car set-ups (`setup.js`), official circuits with DRS (`officialTracks.js`), the bridge height (`elevation.js`), driver traits (`traits.js`), series, tracks, names, saving |
 | `src/components/` | The live race: the 3D scene (`race3d.js`) and the race screen (`RaceView.jsx`) |
 | `src/screens/` | Title, new career, team HQ and the race weekend |
 | `server/` | The save database: `saveStore.js` (JSON files in `data/players/<player>/`), `mongoStore.js` (the same in MongoDB) and `vitePlugin.js` (puts the `/api` on the dev and preview servers) |
 | `api/` | The Vercel function that serves the save API from MongoDB |
-| `tests/` | Simulation tests: `node tests/race-test.mjs`, `node tests/career-test.mjs` `node tests/practice-test.mjs` `node tests/spacing-test.mjs` `node tests/radio-test.mjs` `node tests/save-test.mjs` `node tests/mongo-test.mjs` `node tests/rnd-test.mjs` and `node tests/weather-test.mjs` |
+| `tests/` | Simulation tests: `node tests/race-test.mjs`, `node tests/career-test.mjs` `node tests/practice-test.mjs` `node tests/spacing-test.mjs` `node tests/radio-test.mjs` `node tests/save-test.mjs` `node tests/mongo-test.mjs` `node tests/rnd-test.mjs` `node tests/weather-test.mjs` and `node tests/drs-test.mjs` |
 
 ## Versions and documentation
 

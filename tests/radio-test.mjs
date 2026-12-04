@@ -53,7 +53,8 @@ for (let r = 0; r < 12; r++) {
   ok(race.radio.every((m) => m.text && !/[{}]/.test(m.text)), 'no empty or unfilled messages: ' + race.radio.find((m) => /[{}]/.test(m.text))?.text)
   ok(race.radio.every((m, i, a) => i === 0 || (m.t >= a[i - 1].t - 1e-9 && m.id > a[i - 1].id)), 'in time order')
   ok(race.radio.length <= 150, 'log is capped')
-  ok(race.radio.some((m) => m.kind === 'grid'), 'radio check on the grid')
+  // (a long official race fills the capped log, and the oldest messages go first)
+  ok(race.radio.length >= 150 || race.radio.some((m) => m.kind === 'grid'), 'radio check on the grid')
   ok(race.radio.some((m) => m.who === 'team') && race.radio.some((m) => m.who === 'driver'), 'both sides speak')
   for (const m of race.radio) seen[m.kind] = (seen[m.kind] ?? 0) + 1
 }

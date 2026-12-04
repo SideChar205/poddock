@@ -11,9 +11,9 @@ import RaceView from './components/RaceView.jsx'
 import Showroom from './components/Showroom.jsx'
 import { createRace, qualifying } from './game/race.js'
 import { SERIES } from './game/series.js'
-import { trackById, SEASON_TRACKS } from './game/tracks.js'
+import { trackById, SEASON_TRACKS, raceLaps } from './game/tracks.js'
 
-// a quick test race straight from the address bar: ?testrace=<track id>&series=wgp (for checking the 3D view)
+// a quick test race straight from the address bar: ?testrace=<track id>&series=wgp (for checking the 3D view; &sc=1 for the safety car)
 function TestRace() {
   const [t] = useState(() => {
     const q = new URLSearchParams(location.search)
@@ -21,12 +21,15 @@ function TestRace() {
     c = { ...c, series: q.get('series') ?? 'wgp' }
     const track = trackById(q.get('testrace')) ?? SEASON_TRACKS[0]
     const series = SERIES[c.series]
-    const pre = C.strategyPresets(series.laps)
+    const pre = C.strategyPresets(raceLaps(series, track))
     let ent = C.entrants(c, [pre[0], pre[1]])
     const qq = qualifying({ series, track, entrants: ent, seed: 3 })
     const by = Object.fromEntries(ent.map((e) => [e.id, e]))
     ent = qq.map((x) => by[x.id])
-    return { race: createRace({ series, track, entrants: ent, seed: 5 }), track }
+    const race = createRace({ series, track, entrants: ent, seed: 5 })
+    if (q.get('at')) for (const c of race.cars) { c.progress += Number(q.get('at')); c.lap = Math.max(c.lap, 0) } // &at=0.4: start 40% of the way round the lap (for checking a corner or a bridge)
+    if (q.get('sc')) race.sc = { untilLap: 99 } // &sc=1: start with the safety car out (for checking how it looks)
+    return { race, track }
   })
   return <RaceView race={t.race} trackDef={t.track} onFinish={() => {}} />
 }

@@ -80,3 +80,20 @@ export function speedAt(track, distFrac) {
   const t = (((distFrac % 1) + 1) % 1) * v.length - Math.floor((((distFrac % 1) + 1) % 1) * v.length)
   return v[i] * (1 - t) + v[j] * t
 }
+
+// the opposite of distanceAt: from a share of the distance to a share of the lap time (where the race clock is when
+// a car is at that spot)
+export function shareAt(track, distFrac) {
+  const { share } = track.profile
+  const { cum, length } = track
+  const d = (((distFrac % 1) + 1) % 1) * length
+  let lo = 0
+  let hi = cum.length - 1
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1
+    if (cum[mid] <= d) lo = mid
+    else hi = mid
+  }
+  const t = (d - cum[lo]) / (cum[hi] - cum[lo] || 1)
+  return share[lo] + (share[hi] - share[lo]) * t
+}

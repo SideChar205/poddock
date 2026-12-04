@@ -8,13 +8,16 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { pointAt } from '../game/geometry.js'
 import { distanceAt, speedAt } from '../game/profile.js'
 import { trackGeometry } from '../game/tracks.js'
-import { PIT_LANE } from '../game/race.js'
+import { PIT_LANE, PIT_LIMIT_MS } from '../game/race.js'
 import { makeCar, carNumber } from './scene/car.js'
 import { ribbon, trackIndex, TRACK_WIDTH } from './scene/ribbon.js'
+import { bridgeHeight } from '../game/elevation.js'
 import { gearbox } from './engineSound.js'
 import { buildWorld } from './scene/world.js'
 import { createRain, createSpray, createSkyWeather } from './scene/weather.js'
 import { themeOf } from './scene/themes.js'
+import { buildCockpit } from './scene/cockpit.js'
+import { buildSafetyCar } from './scene/safetyCar.js'
 
 const HALF = TRACK_WIDTH / 2
 
@@ -35,11 +38,12 @@ export const CAMERAS = [
   ['chase', 'Chase'],
   ['onboard', 'Onboard'],
   ['driver', 'Driver'],
+  ['cockpit', 'Cockpit'],
   ['rear', 'Rear'],
   ['heli', 'Heli'],
   ['map', 'Track map'],
 ]
-const IN_CAR = { onboard: true, driver: true, rear: true }
+const IN_CAR = { onboard: true, driver: true, cockpit: true, rear: true }
 
 // ---------- the scene ----------
 export function createScene(canvas, { trackDef, cars }) {
@@ -57,6 +61,12 @@ export function createScene(canvas, { trackDef, cars }) {
   const fog = new THREE.Fog(theme.sky[1], theme.fog[0], theme.fog[1])
   scene.fog = fog
   const camera = new THREE.PerspectiveCamera(45, 1, 0.5, 12000)
+  scene.add(camera) // (the cockpit view hangs the wheel and halo on it)
+  const cockpit = buildCockpit()
+  const safety = buildSafetyCar() // the Mercedes-AMG GT 63 PRO 4MATIC+, out in front of the field behind the safety car
+  scene.add(safety)
+  const sc3 = { on: false, lead: 0 }
+  camera.add(cockpit.group)
   // soft reflections of a bright sky on the cars' paint (and a little fill light everywhere)
   const pmrem = new THREE.PMREMGenerator(renderer)
   const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
@@ -196,7 +206,7 @@ export function createScene(canvas, { trackDef, cars }) {
 
   // ---------- the pit stop ----------
   // drive down the lane at the speed limit, turn into the team's box, stop while the crew work, then go
-  const LIMIT = 22.2 // m/s, 80 km/h
+  const LIMIT = PIT_LIMIT_MS // m/s, 80 km/h
   const pitPlans = new Map()
   const pitPlan = (c) => {
     const key = `${c.id}:${c.pitStart}`
@@ -223,7 +233,7 @@ export function createScene(canvas, { trackDef, cars }) {
         tN += dt
       }
       const stationary = c.pitStationary ?? 5
-      const plan = { segs, scale: Math.max(4, c.pitTotal - stationary) / tN, stationary, box, lane, crew, startStop: true, garageMate: (c.number ?? 0) === 1 }
+      const plan = { segs, scale: Math.max(1, Math.max(4, c.pitTotal - stationary) / tN), stationary, box, lane, crew, startStop: true, garageMate: (c.number ?? 0) === 1 }
       pitPlans.set(key, plan)
       return plan
     }
@@ -249,7 +259,7 @@ export function createScene(canvas, { trackDef, cars }) {
     }
     const stationary = Math.max(1.5, c.pitStationary ?? 2.5)
     const drive = Math.max(4, c.pitTotal - stationary)
-    const plan = { segs, scale: drive / tNominal, stationary, box, lane, crew }
+    const plan = { segs, scale: Math.max(1, drive / tNominal), stationary, box, lane, crew } // never faster than the limit
     pitPlans.set(key, plan)
     if (pitPlans.size > 60) pitPlans.delete(pitPlans.keys().next().value)
     return plan
@@ -397,6 +407,53 @@ export function createScene(canvas, { trackDef, cars }) {
   road.renderOrder = 6
   start.renderOrder = 7
   mapLayer.add(edge, road, start)
+  // official circuits get what the F1 map has: the sector colours down the road, the numbered turns, the DRS activation
+  // zones (green strips) with their detection points, and the speed trap
+  const info = track.info
+  if (info) {
+    const flat = (color) => new THREE.MeshBasicMaterial({ color, depthTest: false, fog: false, side: THREE.DoubleSide })
+    const add = (mesh, order) => {
+      mesh.renderOrder = order
+      mapLayer.add(mesh)
+    }
+    const cuts = [0, ...info.sectorsAt, 1]
+    ;['#ef4444', '#38bdf8', '#facc15'].forEach((col, i) => add(new THREE.Mesh(ribbon(track, cuts[i], cuts[i + 1], mapW * 0.22, -mapW * 0.22, { y: 20.8, samples: 2400 }), flat(col)), 7))
+    for (const z of info.drs?.zones ?? []) {
+      const to = z.to < z.from ? z.to + 1 : z.to
+      add(new THREE.Mesh(ribbon(track, z.from, to, mapW * 0.9, mapW * 1.9, { y: 20.85, samples: 2400 }), flat('#0b0d12')), 7)
+      add(new THREE.Mesh(ribbon(track, z.from, to, mapW * 1.05, mapW * 1.75, { y: 20.9, samples: 2400 }), flat('#4ade80')), 8)
+    }
+    const dot = (f, color, r) => {
+      const p = pointAt(track, f)
+      const m = new THREE.Mesh(new THREE.CircleGeometry(mapW * r, 24), flat(color))
+      m.rotation.x = -Math.PI / 2
+      m.position.set(p.x, 21.2, p.y)
+      add(m, 9)
+    }
+    for (const d of info.drs?.detections ?? []) dot(d.at, '#4ade80', 1.3)
+    dot(info.speedTrap.at, '#e879f9', 1.3)
+    // turn numbers, written flat on the map, on the outside of the circuit
+    for (const t of info.turns) {
+      const cv = document.createElement('canvas')
+      cv.width = cv.height = 64
+      const g2 = cv.getContext('2d')
+      g2.font = '800 40px sans-serif'
+      g2.textAlign = 'center'
+      g2.textBaseline = 'middle'
+      g2.lineWidth = 6
+      g2.strokeStyle = '#0b0d12'
+      g2.fillStyle = '#ffffff'
+      g2.strokeText(String(t.n), 32, 34)
+      g2.fillText(String(t.n), 32, 34)
+      const tex = new THREE.CanvasTexture(cv)
+      const p = pointAt(track, t.at)
+      const len = Math.hypot(p.x, p.y) || 1
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(mapW * 3, mapW * 3), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, fog: false }))
+      m.rotation.x = -Math.PI / 2
+      m.position.set(p.x + (p.x / len) * mapW * 3.2, 21.4, p.y + (p.y / len) * mapW * 3.2)
+      add(m, 10)
+    }
+  }
   mapLayer.visible = false
   scene.add(mapLayer)
 
@@ -461,6 +518,11 @@ export function createScene(canvas, { trackDef, cars }) {
         setFov(58, 0.02)
         want = obj.localToWorld(v3(-0.12, 1.2, 0))
         look = obj.localToWorld(v3(16, 0.42, 0))
+      } else if (cam.mode === 'cockpit') {
+        // the driver's seat with the whole cockpit in front (see scene/cockpit.js): wheel, halo, mirrors, tyres
+        setFov(68, 0.02)
+        want = obj.localToWorld(v3(0.3, 0.86, 0))
+        look = obj.localToWorld(v3(30, 0.8, 0))
       } else if (cam.mode === 'driver') {
         // the driver's own eyes (the helmet is hidden): halo pillar in the middle, mirrors either side
         setFov(74, 0.02)
@@ -545,8 +607,14 @@ export function createScene(canvas, { trackDef, cars }) {
       while (turn > Math.PI) turn -= 2 * Math.PI
       while (turn < -Math.PI) turn += 2 * Math.PI
       cam.roll = (cam.roll ?? 0) * 0.9 + Math.max(-0.05, Math.min(0.05, turn * 0.25 * (speed / 60))) * 0.1
-      camera.rotateZ(cam.mode === 'rear' ? -cam.roll : cam.roll)
+      if (cam.mode === 'cockpit') {
+        const t = telemetryOf(target)
+        const sc = race.cars.indexOf(target)
+        cockpit.setColor(target.color)
+        cockpit.update({ steer: turn * 4, kmh: t.kmh, gear: t.gear, rev: (t.rpm - 6500) / 5500, drs: !!target.drs, lap: Math.min(race.laps, target.lap + 1), laps: race.laps, pos: (race.order?.indexOf(target.id) ?? sc) + 1, ers: (target.ers ?? 50) / 100 }, dt)
+      } else camera.rotateZ(cam.mode === 'rear' ? -cam.roll : cam.roll)
     }
+    cockpit.group.visible = cam.mode === 'cockpit'
     const onMap = cam.mode === 'map'
     scene.fog = onMap ? null : fog
     mapLayer.visible = onMap
@@ -556,7 +624,7 @@ export function createScene(canvas, { trackDef, cars }) {
       o.userData.dot.visible = onMap && !race.cars.find((c) => c.id === id)?.dnf
       o.userData.dot.scale.setScalar(dotScale)
       // a car right in front of the lens (not the one we follow) would fill the screen: hide it
-      o.visible = onMap || id === target.id || o.position.distanceTo(camera.position) > (inCar ? 2.5 : 6)
+      o.visible = onMap || (id === target.id && cam.mode !== 'cockpit') || o.position.distanceTo(camera.position) > (inCar ? 2.5 : 6) // (in the cockpit view your own car is the cockpit)
       for (const part of o.userData.driverHead) part.visible = !(cam.mode === 'driver' && id === target.id)
       // the marker ring under your cars: useful from a distance, in the way close up
       if (o.userData.ring) o.userData.ring.visible = !(id === target.id && (cam.mode === 'chase' || inCar))
@@ -579,6 +647,29 @@ export function createScene(canvas, { trackDef, cars }) {
   function update(race, dt) {
     clock += dt
     dtNow = dt
+    // the safety car: drives out in front of the leader while the safety car is out, and pulls away when it's over
+    {
+      const SC_GAP = 58 // metres in front of the leader
+      if (race.sc) {
+        if (!sc3.on) {
+          sc3.on = true
+          sc3.lead = SC_GAP + 220 // it joins from the front and waits for the field to close up
+        }
+        sc3.lead += (SC_GAP - sc3.lead) * Math.min(1, dt * 1.2)
+      } else if (sc3.on) {
+        sc3.lead += dt * 30 // "safety car in": it speeds off, and goes into the pits
+        if (sc3.lead > SC_GAP + 700) sc3.on = false
+      }
+      safety.visible = sc3.on && !race.done
+      if (safety.visible) {
+        const leader = race.cars.find((c) => c.id === race.order?.find((id) => { const x = race.cars.find((k) => k.id === id); return x && !x.dnf && !x.finished })) ?? race.cars[0]
+        const f = distanceAt(track, ((leader.progress % 1) + 1) % 1) + sc3.lead / L
+        const p = pointAt(track, ((f % 1) + 1) % 1)
+        safety.position.set(p.x, 0.03 + bridgeHeight(track.bridge, ((f % 1) + 1) % 1), p.y)
+        safety.rotation.y = -Math.atan2(p.dy, p.dx)
+        safety.userData.blink(clock)
+      }
+    }
     const wx = skyWeather(race.rain ?? 0, race.wet ?? 0, dt, weatherFirst)
     weatherFirst = false
     rainFx.update(camera, wx.rain, dt, cam.mode === 'map')
@@ -631,7 +722,7 @@ export function createScene(canvas, { trackDef, cars }) {
       const before = obj.position.clone()
       // on the jacks while the crew change the tyres
       const lift = pose.stage === 'stop' && !pose.plan.startStop && pose.stopT > 0.25 && pose.stopT < pose.plan.stationary - 0.25 ? 0.09 : 0
-      obj.position.set(pose.x, 0.03 + lift, pose.z) // the asphalt is 3 cm above the ground
+      obj.position.set(pose.x, 0.03 + lift + (pose.pit ? 0 : bridgeHeight(track.bridge, pose.d)), pose.z) // the asphalt is 3 cm above the ground (and on a bridge, up on it)
       if (!pose.plan?.startStop && (pose.stage === 'stop' || (pose.pit && pose.plan && Math.abs(pose.d * L - pose.plan.box) < 30))) stopped[c.teamId] = { car: c, obj, pose }
       const yaw = -Math.atan2(pose.dy, pose.dx)
       // turn smoothly (no snapping)
@@ -646,7 +737,7 @@ export function createScene(canvas, { trackDef, cars }) {
       // the speed the car is doing in the race (whatever the playback speed): from the circuit's speed profile
       const still = moved < 1e-5
       const entryU = c.entering ? Math.max(0, Math.min(1, (pose.d - (1 - 330 / L)) / (330 / L))) : 0
-      const simV = still ? 0 : pose.pit ? 22 : speedAt(track, pose.d) * lapScale(race) * (race.sc ? 0.62 : 1) * (c.lap === 0 ? Math.min(1, 0.25 + Math.max(0, c.progress) * 40) : 1) * (1 - 0.45 * entryU)
+      const simV = still ? 0 : pose.pit ? PIT_LIMIT_MS : speedAt(track, pose.d) * lapScale(race) * (race.sc ? 0.62 : 1) * (c.lap === 0 ? Math.min(1, 0.25 + Math.max(0, c.progress) * 40) : 1) * (1 - 0.45 * entryU)
       obj.userData.speed = obj.userData.speed * 0.85 + simV * 0.15
     }
     // pit crews: they run out to the box when their car comes in, and back to the garage when it leaves

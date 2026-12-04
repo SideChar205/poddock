@@ -4,7 +4,7 @@
 // (time / their lap time). Lap times come from the car, the driver, the tyres, fuel, push level and a
 // little randomness. A faster car that catches the one ahead tries to overtake; if it fails it is held up.
 // Pit stops happen when a car crosses the line (planned, called by you, or forced by worn tyres).
-import { trackPace, trackGeometry } from './tracks.js'
+import { trackPace, trackGeometry, raceLaps } from './tracks.js'
 import { distanceAt, speedAt } from './profile.js'
 import { pointAt } from './geometry.js'
 import { has } from './traits.js'
@@ -20,6 +20,10 @@ const GAP = 0.24 // the closest (in seconds) a car can follow the one ahead when
 const START_SPACING = 0.0016 // grid spacing (in laps)
 // the pit lane runs alongside the start of the lap: a pitting car leaves the track at the line and rejoins this far on
 export const PIT_LANE = 0.08
+// the pit lane speed limit: 80 km/h. Driving down the lane (with the slowing into the box and the pull away) always takes
+// at least as long as the limit allows, whatever the circuit or series (the 3D view drives it at the limit)
+export const PIT_LIMIT_MS = 80 / 3.6
+export const pitDriveTime = (race) => (distanceAt(race.geo, PIT_LANE) * race.geo.length / PIT_LIMIT_MS) * 1.12
 
 // how good a car is on this track (0-100): power tracks favour the engine, twisty ones aero and handling
 export const carScore = (car, track) => car.power * track.power + ((car.aero + car.handling) / 2) * (1 - track.power)
@@ -60,7 +64,7 @@ function lapTimeFor(race, car, rng) {
  */
 // practice: a free practice session of that many seconds instead of a race (no start, no result, just laps)
 // weather: rain (0..1) at the start of each lap (see weather.js); empty = a dry race
-export function createRace({ series, track, entrants, laps = series.laps, seed = 1, practice = 0, weather = null }) {
+export function createRace({ series, track, entrants, laps = raceLaps(series, track), seed = 1, practice = 0, weather = null }) {
   const rng = makeRng(seed)
   const n = entrants.length
   const race = {
@@ -68,13 +72,13 @@ export function createRace({ series, track, entrants, laps = series.laps, seed =
     practice: practice > 0,
     session: practice,
     laps,
-    track: { id: track.id, name: track.name, length: track.length, power: track.power, overtaking: track.overtaking, wear: track.wear, street: !!track.street },
+    track: { id: track.id, name: track.name, length: track.length, power: track.power, overtaking: track.overtaking, wear: track.wear, street: !!track.street, official: !!track.official },
     series: { id: series.id, pitLoss: series.pitLoss, speed: series.speed },
     baseLap: baseLapTime(series, track),
     sectors: sectorShares(track), // where sectors 2 and 3 start (share of the lap time)
     pitEntry: pitEntryShare(track), // where the pit entry lane starts, before the line (share of the lap time)
     bestSectors: [null, null, null],
-    fuelStart: 18 + laps * 5, // kg
+    fuelStart: 18 + Math.min(laps, 18) * 5, // kg (a long official race starts on the same fuel as the longest series race: the cars run lighter per lap)
     // weather: the rain timeline, the rain now, and how wet the track is (it lags behind the rain: it takes a while to
     // soak and longer to dry)
     rainTL: weather?.length ? [...weather] : [0],
@@ -146,6 +150,14 @@ export function createRace({ series, track, entrants, laps = series.laps, seed =
         car.used = [race.wetKind]
       }
   Object.defineProperty(race, 'geo', { value: trackGeometry(track), enumerable: false })
+  // DRS (circuits with DRS data, see officialTracks.js): detection points, activation zones (as shares of the lap time),
+  // who crossed each detection point last, and from which lap it may be used. Not in practice.
+  const drsInfo = race.geo.info?.drs
+  race.drs = drsInfo && !race.practice
+    ? { dets: drsInfo.detections.map((d) => d.clock), zones: drsInfo.zones.map((z) => ({ n: z.n, from: z.fromClock, to: z.toClock, det: z.det })), last: drsInfo.detections.map(() => null), fromLap: 3 }
+    : null
+  race.trapAt = race.geo.info?.speedTrap?.clock ?? null // the speed trap (share of the lap time)
+  race.trap = null // the fastest through the trap: { id, kmh, lap }
   for (const car of race.cars) car.lapTime = lapTimeFor(race, car, rng)
   if (race.practice) {
     // practice starts in the garages: cars leave one by one when the pit lane opens (team-mates one after the other)
@@ -156,7 +168,7 @@ export function createRace({ series, track, entrants, laps = series.laps, seed =
       car.pitStart = 0
       car.garageStart = true
       car.pitStationary = wait
-      car.pitTotal = car.pitTimer = wait + PIT_LANE * race.baseLap * 0.6
+      car.pitTotal = car.pitTimer = wait + Math.max(PIT_LANE * race.baseLap * 0.6, pitDriveTime(race))
       car.newTyre = car.tyre
       car.sector = 0
       car.lapStart = 0
@@ -283,6 +295,41 @@ function gapShare(race, ahead, metres) {
   return Math.max(0.05 / race.baseLap, metres / v / g.profile.total)
 }
 
+// ---- DRS ----
+// As in the real thing: at a detection point, a car within one second of the car ahead may open its rear wing in the
+// activation zones that follow (until the next detection point). Not in the first two laps, not behind the safety car or
+// for two laps after it (the restart), and not on a wet track. With the wing open the car is quicker down the straight.
+const DRS_WINDOW = 1.0 // seconds
+const DRS_GAIN = 0.045 // how much quicker it goes through an activation zone
+const drsAllowed = (race, car) =>
+  race.drs && !race.sc && (race.wet ?? 0) < 0.25 && leaderLap(race) >= race.drs.fromLap && car.pitTimer <= 0 && !car.entering && !car.merging && running(car)
+const inLapRange = (p, a, b) => (a <= b ? p >= a && p < b : p >= a || p < b) // (a zone can run across the line)
+function drsDetect(race, car, from, to, dt) {
+  if (to <= from) return
+  const d = race.drs
+  for (let i = 0; i < d.dets.length; i++) {
+    const p = d.dets[i]
+    const k = Math.floor(to - p)
+    if (k <= Math.floor(from - p)) continue
+    const tc = race.t - dt * (1 - (k + p - from) / (to - from)) // the exact moment it crossed
+    const ahead = d.last[i]
+    const ok = !!ahead && ahead.id !== car.id && tc - ahead.t <= DRS_WINDOW && drsAllowed(race, car)
+    ;(car.drsOk ??= [])[i] = ok
+    d.last[i] = { id: car.id, t: tc }
+    if (ok && car.isPlayer) say(race, car, 'drs')
+  }
+}
+// the speed trap: how fast each car is going at that spot (km/h)
+function trapCheck(race, car, from, to) {
+  const p = race.trapAt
+  if (to <= from || Math.floor(to - p) <= Math.floor(from - p)) return
+  const g = race.geo
+  const v = speedAt(g, distanceAt(g, p)) // m/s, top-series car
+  const kmh = Math.round(v * 3.6 * ((race.series.speed ?? 58) / 58) * (0.945 + (car.car?.power ?? 50) * 0.0006) + (car.drs ? 11 : 0) + (car.chasing ? 4 : 0))
+  car.trap = Math.max(car.trap ?? 0, kmh)
+  if (!race.trap || kmh > race.trap.kmh) race.trap = { id: car.id, kmh, lap: car.lap }
+}
+
 // Contact: when a move goes wrong. Usually a damaged front wing (slower until it's changed),
 // sometimes a puncture or a car out of the race.
 function contact(race, a, b, rng) {
@@ -328,7 +375,7 @@ function startPit(race, car, rng, reason) {
     addEvent(race, 'pit', `Slow stop for ${car.driver.short}!`, car.id)
   }
   // the time in the pit lane: the stop itself plus driving down the lane (which also moves the car PIT_LANE on)
-  const loss = (race.series.pitLoss + stationary) * (race.sc ? 0.55 : 1) + PIT_LANE * race.baseLap
+  const loss = Math.max((race.series.pitLoss + stationary) * (race.sc ? 0.55 : 1) + PIT_LANE * race.baseLap, stationary + pitDriveTime(race))
   car.pitTimer = loss
   car.pitTotal = loss
   car.pitStart = car.progress
@@ -348,6 +395,7 @@ function retire(race, car, reason, rng) {
   say(race, car, reason === 'Crash' || reason === 'Collision' ? 'crash' : 'breakdown', { part: reason.toLowerCase() })
   if (!race.sc && !race.checkered && (reason === 'Crash' || reason === 'Collision' ? rng.chance(0.75) : rng.chance(0.3))) {
     race.sc = { untilLap: leaderLap(race) + rng.int(2, 3) }
+    for (const o of race.cars) o.drs = false // the safety car: all DRS is closed at once
     addEvent(race, 'sc', 'Safety car!')
     sayAll(race, 'sc')
   }
@@ -411,6 +459,11 @@ function crossLine(race, car, rng, at = race.t) {
   // safety car ends at the line once its laps are done
   if (race.sc && leaderLap(race) > race.sc.untilLap) {
     race.sc = null
+    if (race.drs) {
+      race.drs.fromLap = leaderLap(race) + 2 // no DRS for two laps after the restart
+      race.drs.last = race.drs.last.map(() => null)
+      for (const o of race.cars) o.drsOk = null
+    }
     addEvent(race, 'sc', 'Safety car in: green flag!')
     sayAll(race, 'scEnd')
   }
@@ -602,6 +655,7 @@ export function stepRace(race, seconds) {
     const scSpeed = race.sc ? 1 / (race.baseLap * 1.45) : null
     // leader first, so each car reacts to where the car ahead already is
     const order = race.order.map((id) => byId[id]).filter(running)
+    for (const c of race.cars) c.drs = false // (DRS is worked out again below for the cars still racing)
     const onTrack = order.filter((c) => c.pitTimer <= 0 && c.progress > -0.5)
     for (const c of order) c.underAttack = false
     let ahead = null
@@ -649,6 +703,17 @@ export function stepRace(race, seconds) {
         // behind the safety car: slow, but cars catch up to the queue
         const gapLaps = ahead ? ahead.progress - car.progress : 0
         speed = ahead && gapLaps > gapShare(race, ahead, 25) ? Math.max(scSpeed * 1.6, speed * 0.8) : scSpeed
+      }
+      // DRS: in an activation zone with the right to use it, the rear wing is open
+      car.drs = false
+      if (race.drs && car.drsOk && drsAllowed(race, car)) {
+        const p = frac(car.progress)
+        for (const z of race.drs.zones)
+          if (car.drsOk[z.det] && inLapRange(p, z.from, z.to)) {
+            car.drs = true
+            speed *= 1 + DRS_GAIN
+            break
+          }
       }
       // an overtaking move takes a few seconds: pull out of the slipstream, go side by side, then complete it (or back off)
       const mv = car.move
@@ -754,6 +819,7 @@ export function stepRace(race, seconds) {
                 if (car.lap === 0 && has(car.driver, 'starter')) chance *= 1.5
                 chance *= setupOvertake(car.setup) // low wing: quicker down the straights
                 chance *= 1 - (race.wet ?? 0) * 0.25 // spray and less grip: harder to pass in the wet
+                if (car.drs) chance = Math.min(0.92, chance * 1.6 + 0.05) // DRS: a big speed advantage on the straight
                 // a team player waves a quicker team-mate through
                 if (A.teamId === car.teamId && has(A.driver, 'teamplayer') && quicker > 0) chance = 0.95
                 chance = Math.min(0.95, chance)
@@ -836,7 +902,12 @@ export function stepRace(race, seconds) {
           if (room(next) >= CAR_LEN_M + 0.8) continue
           let lo = prevProg
           let hi = next
-          if (room(lo) < CAR_LEN_M + 0.8) next = prevProg // already too close: stand off, let it pull away
+          if (room(lo) < CAR_LEN_M + 0.8) {
+            // already too close (a car that has just been passed, with the other one back in its line just ahead): it doesn't
+            // stop dead, it keeps the same distance (a touch more) behind the car in front and lets it pull away
+            const follow = prevProg + Math.max(0, o.step ?? 0) * 0.97
+            next = Math.max(prevProg, Math.min(next, follow))
+          }
           else {
             for (let i = 0; i < 10; i++) {
               const mid = (lo + hi) / 2
@@ -849,7 +920,10 @@ export function stepRace(race, seconds) {
         }
         car.off = cand
       }
+      car.step = next - prevProg // how far it went this step (a car close behind keeps pace with it instead of stopping)
       car.progress = next
+      if (race.drs && running(car)) drsDetect(race, car, prevProg, next, dt)
+      if (race.trapAt !== null && running(car)) trapCheck(race, car, prevProg, next)
       if (Math.floor(next) > before && before >= 0) {
         // the exact moment it crossed the line, between the last step and this one (so lap times aren't rounded)
         const alpha = next > prevProg ? (Math.floor(next) - prevProg) / (next - prevProg) : 1

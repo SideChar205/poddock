@@ -1,5 +1,6 @@
 // 0.13.0: weather (forecasts, rain races, wet tyres), injuries and reserve drivers
 import * as C from '../src/game/career.js'
+import { raceLaps } from '../src/game/tracks.js'
 import { createRace, stepRace, results, qualifying } from '../src/game/race.js'
 import { SERIES } from '../src/game/series.js'
 import { SEASON_TRACKS, trackById } from '../src/game/tracks.js'
@@ -54,7 +55,7 @@ ok(mixed.race[0] === 0 && Math.max(...mixed.race) > 0.5 && mixed.race.at(-1) ===
 
 // ---- rain races ----
 const c0 = career()
-const track = C.nextTrack(c0), series = SERIES[c0.series], pre = C.strategyPresets(series.laps)
+const track = C.nextTrack(c0), series = SERIES[c0.series], pre = C.strategyPresets(raceLaps(series, track))
 function race(weather, seed, mod = (e) => e) {
   const ent = C.entrants(c0, [pre[0], pre[1]]).map(mod)
   const r = createRace({ series, track, entrants: ent, seed, weather })
@@ -81,7 +82,7 @@ function race(weather, seed, mod = (e) => e) {
   ok(switched >= 12, 'in a shower the AI teams go to intermediates: ' + switched + '/18')
   ok(sh.cars.filter((x) => !x.isPlayer && !x.dnf && !isWetTyre(x.tyre)).length >= sh.cars.filter((x) => !x.isPlayer && !x.dnf).length - 2, 'and back to slicks when it dries')
   ok(sh.weatherLog?.length >= 2, 'weather news on the timing screen: ' + sh.weatherLog?.map((w) => `L${w.lap} ${w.text}`).join(' / '))
-  ok(sh.radio.some((m) => m.kind === 'rain' || /rain/i.test(m.text)), 'the pit wall tells you it is raining')
+  ok(sh.radio.length >= 150 || sh.radio.some((m) => m.kind === 'rain' || /rain/i.test(m.text)), 'the pit wall tells you it is raining')
   // your cars stay out on slicks in the rain if you don't call them in: they're slow
   const stuck = race(new Array(20).fill(0.9), 3, (e) => (e.isPlayer ? { ...e, strategy: { ...e.strategy, start: 'medium', stops: [] } } : e))
   const me = stuck.cars.filter((x) => x.isPlayer && !x.dnf)

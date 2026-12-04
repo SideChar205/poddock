@@ -1,7 +1,7 @@
 // The career: your team, the other teams, drivers, money, sponsors, staff, upgrades and the season.
 // A career is one plain object (saved as JSON). Functions here take it and return a changed copy.
 import { SERIES, CAREERS, POINTS } from './series.js'
-import { TRACKS, SEASON_TRACKS } from './tracks.js'
+import { TRACKS, SEASON_TRACKS, REPLACED_BY_OFFICIAL, raceLaps } from './tracks.js'
 import { rollTraits, seededFrom, has } from './traits.js'
 import { baselineSetup, setupScore } from './setup.js'
 import { weekendWeather } from './weather.js'
@@ -248,6 +248,11 @@ export function migrateCareer(c0) {
       }
     c0.team.lineup ??= c0.team.drivers.slice(0, 2)
   }
+  // careers from before an official circuit took its place (0.14.0: Melbourne): the rounds still to come move across
+  if (c0.calendar.some((r) => !r.done && REPLACED_BY_OFFICIAL[r.trackId])) {
+    c0 = structuredClone(c0)
+    for (const r of c0.calendar) if (!r.done && REPLACED_BY_OFFICIAL[r.trackId]) r.trackId = REPLACED_BY_OFFICIAL[r.trackId]
+  }
   const real = new Set(SEASON_TRACKS.map((t) => t.id))
   if (c0.calendar.every((r) => r.done || real.has(r.trackId))) return c0
   const c = structuredClone(c0)
@@ -397,8 +402,9 @@ export function setLineup(c0, ids) {
 
 // ---- weather ----
 // this weekend's weather (the same every time you look: it comes from the career, season and round)
-export function weatherFor(c, laps = SERIES[c.series].laps) {
+export function weatherFor(c, laps) {
   const track = nextTrack(c)
+  laps ??= raceLaps(SERIES[c.series], track)
   return weekendWeather({ trackId: track?.id, laps, seedText: `${c.created}:${c.season}:${c.round}`, force: c.forceWeather ?? null })
 }
 export const teamById = (c, id) => allTeams(c).find((t) => t.id === id)
@@ -687,7 +693,7 @@ export function entrants(c, playerStrategies, playerPrep = {}, playerSetups = nu
         driver: { name: d.name, short: d.short, flag: d.flag, pace: clamp(d.pace + (isPlayer ? engineerBonus : 0), 1, 110), racecraft: d.racecraft, consistency: d.consistency, traits: d.traits ?? [] },
         car: isPlayer ? playerCar(c) : { ...t.car },
         pitTime: isPlayer ? pitTimeOf(c) : t.pitTime,
-        strategy: isPlayer ? { push: 'normal', ...playerStrategies[k] } : { push: 'normal', ...aiStrategy(series.laps) },
+        strategy: isPlayer ? { push: 'normal', ...playerStrategies[k] } : { push: 'normal', ...aiStrategy(raceLaps(series, track)) },
         prep: isPlayer ? playerPrep[id] ?? BASE_PREP : BASE_PREP,
         setup: isPlayer ? { ...(playerSetups?.[k] ?? startingSetup(c, track)) } : null,
         number: k,

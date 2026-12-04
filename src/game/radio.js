@@ -175,6 +175,16 @@ export const KINDS = {
     },
   },
 
+  drs: {
+    first: 'team', mood: 'good', cooldown: 150, minLap: 1,
+    team: ['DRS enabled. You’re within a second, use it in the zone.', 'You have DRS. Get it done on the straight.'],
+    driver: {
+      plain: ['Copy, DRS.', 'Understood. Going for it.'],
+      calm: ['Okay, DRS. I’ll make it count.', 'Copy. Setting him up.'],
+      fiery: ['DRS! He’s mine!', 'Yes! Let me at him!'],
+    },
+  },
+
   // ---- from the driver, with the pit wall answering ----
   tyres: {
     first: 'driver', mood: 'bad', cooldown: 60,

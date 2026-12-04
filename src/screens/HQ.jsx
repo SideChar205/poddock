@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import * as C from '../game/career.js'
 import { SERIES, CAREERS } from '../game/series.js'
-import { TRACKS, SEASON_TRACKS } from '../game/tracks.js'
+import { TRACKS, SEASON_TRACKS, raceLaps } from '../game/tracks.js'
 import { carScore } from '../game/race.js'
 import Showroom from '../components/Showroom.jsx'
 import Helmet from '../components/Helmet.jsx'
@@ -183,9 +183,12 @@ export function TrackCard({ track, c, laps }) {
     <div className="track-card">
       <TrackShape track={track} />
       <div>
-        <div className="tc-name">{track.name}</div>
+        <div className="tc-name">
+          {track.name}
+          {track.official && <span className="official-tag" title="Set up from the official Formula 1 data: numbered turns, sectors, DRS and the speed trap">OFFICIAL</span>}
+        </div>
         <div className="muted small">
-          {track.flag} {track.country} · {(track.length / 1000).toFixed(1)} km · {laps ?? series.laps} laps
+          {track.flag} {track.country} · {(track.length / 1000).toFixed(1)} km · {laps ?? raceLaps(series, track)} laps
         </div>
         <dl className="tc-facts">
           <dt>Overtaking</dt>
@@ -200,7 +203,26 @@ export function TrackCard({ track, c, laps }) {
               <dd>Street circuit</dd>
             </>
           )}
+          {track.official && (
+            <>
+              <dt>Turns</dt>
+              <dd>{track.turns.length}</dd>
+              <dt>DRS</dt>
+              <dd>
+                {track.drs.zones.length} zones, {track.drs.detections.length} detection points
+              </dd>
+              <dt>Lap record</dt>
+              <dd>
+                {track.facts.record.time} {track.facts.record.driver} ({track.facts.record.year})
+              </dd>
+            </>
+          )}
         </dl>
+        {track.official && (
+          <div className="muted small tc-real">
+            The real race: {track.facts.laps} laps, {track.facts.raceKm} km. First Grand Prix {track.facts.firstGP}.
+          </div>
+        )}
       </div>
     </div>
   )

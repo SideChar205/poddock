@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import * as C from '../game/career.js'
 import { SERIES } from '../game/series.js'
-import { SEASON_TRACKS } from '../game/tracks.js'
+import { SEASON_TRACKS, raceLaps } from '../game/tracks.js'
 import { TRAITS } from '../game/traits.js'
 import { TrackShape } from './HQ.jsx'
 
@@ -45,11 +45,20 @@ export default function TestLab({ onStart, onBack, last }) {
           <label className="field">
             <span>Circuit</span>
             <select value={o.trackId} onChange={(e) => set('trackId', e.target.value)}>
-              {SEASON_TRACKS.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.flag} {t.name}
-                </option>
-              ))}
+              <optgroup label="Official circuits (numbered turns, sectors, DRS, official laps)">
+                {SEASON_TRACKS.filter((t) => t.official).map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.flag} {t.name} · {t.facts.laps} laps
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Other circuits (open map data, no DRS yet)">
+                {SEASON_TRACKS.filter((t) => !t.official).map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.flag} {t.name}
+                  </option>
+                ))}
+              </optgroup>
             </select>
           </label>
           <div className="lab-track">{track && <TrackShape track={track} size={90} />}</div>
@@ -64,7 +73,7 @@ export default function TestLab({ onStart, onBack, last }) {
             </select>
           </label>
           <label className="field">
-            <span>Race laps {o.laps ? '' : `(series default: ${series.laps})`}</span>
+            <span>Race laps {o.laps ? '' : `(${track?.official ? 'official' : 'series default'}: ${track ? raceLaps(series, track) : series.laps})`}</span>
             <input type="number" min={0} max={70} value={o.laps} onChange={(e) => set('laps', Math.max(0, Math.min(70, Number(e.target.value) || 0)))} />
           </label>
           <label className="field">

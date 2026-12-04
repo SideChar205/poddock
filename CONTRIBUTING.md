@@ -27,6 +27,7 @@ Read this before changing anything. It's short.
    node tests/mongo-test.mjs
    node tests/rnd-test.mjs
    node tests/weather-test.mjs
+   node tests/drs-test.mjs
    node tests/career-test.mjs   (the slow one: several minutes)
    ```
    If you add a feature that can be tested without the 3D view, add a test for it in `tests/`.

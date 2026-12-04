@@ -3,8 +3,9 @@
 //   wear: how hard the track is on tyres (1 = normal)
 //   power: 0 (all about downforce/handling) .. 1 (all about engine power)
 import { REAL_TRACKS } from './realTracks.js'
+import { OFFICIAL_TRACKS, REPLACED_BY_OFFICIAL } from './officialTracks.js'
 import { buildTrack } from './geometry.js'
-import { speedProfile } from './profile.js'
+import { speedProfile, shareAt } from './profile.js'
 
 // the original made-up circuits (still here so older saves load)
 export const CLASSIC_TRACKS = [
@@ -46,12 +47,19 @@ const CLASSIC_THEMES = { rivermouth: 'park', monteluce: 'city', silverlakes: 'la
 for (const t of CLASSIC_TRACKS) t.theme = CLASSIC_THEMES[t.id] ?? 'park'
 
 // every circuit the game knows; seasons are built from the real ones, in calendar order
-export const TRACKS = [...REAL_TRACKS, ...CLASSIC_TRACKS]
+// (the OFFICIAL circuits, see officialTracks.js, come first in the calendar's place; the open-data circuit they replace stays
+// in the list so older saves load)
+export const TRACKS = [...OFFICIAL_TRACKS, ...REAL_TRACKS, ...CLASSIC_TRACKS]
 // street circuits: walls close by, bumpy, and a soft car works best (the Street fighter trait shines here)
 const STREET = new Set(['mc-1929', 'az-2016', 'sg-2008', 'sa-2021', 'us-2023', 'monteluce'])
 for (const t of TRACKS) t.street = STREET.has(t.id)
-export const SEASON_TRACKS = REAL_TRACKS
+// the calendar: the real circuits in order, an official circuit taking the place of the open-data one it replaces
+// (an official circuit with nothing to replace is simply added to the end)
+export const SEASON_TRACKS = [...REAL_TRACKS.map((t) => OFFICIAL_TRACKS.find((o) => o.replaces === t.id) ?? t), ...OFFICIAL_TRACKS.filter((o) => !o.replaces)]
+export { REPLACED_BY_OFFICIAL }
 export const trackById = (id) => TRACKS.find((t) => t.id === id)
+// the laps of a race here: an official circuit runs its official race distance, any other the laps of the series
+export const raceLaps = (series, track) => (track?.official && track.facts?.laps) || series.laps
 
 // the shape of a circuit, ready for the race (geometry plus where cars brake and accelerate); built once per circuit
 const built = new Map()
@@ -108,10 +116,31 @@ function smoothLayout(points) {
   return cur
 }
 
+function officialInfo(track, geo) {
+  const clock = (f) => shareAt(geo, f)
+  const d = track.drs
+  return {
+    official: true,
+    facts: track.facts,
+    turns: track.turns,
+    sectors: track.sectorsAt.map(clock),
+    speedTrap: { at: track.speedTrap, clock: clock(track.speedTrap) },
+    sectorsAt: track.sectorsAt,
+    drs: d && {
+      detections: d.detections.map((at) => ({ at, clock: clock(at) })),
+      zones: d.zones.map((z) => ({ ...z, fromClock: clock(z.from), toClock: clock(z.to) })),
+    },
+  }
+}
+
 export function trackGeometry(track) {
   if (!built.has(track.id)) {
     const geo = buildTrack(track.real ? smoothLayout(track.points) : track.points, track.length, 3000)
     geo.profile = speedProfile(geo)
+    // what the official circuits have on top of the lap (all as shares of the distance, and the share of the lap time
+    // a car is at when it gets there)
+    if (track.official) geo.info = officialInfo(track, geo)
+    if (track.bridge) geo.bridge = track.bridge // a road that goes over another one (see elevation.js)
     built.set(track.id, geo)
   }
   return built.get(track.id)

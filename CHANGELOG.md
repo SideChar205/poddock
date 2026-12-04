@@ -2,6 +2,42 @@
 
 Paddock uses semantic versioning (MAJOR.MINOR.PATCH). Below 1.0.0 the game is in beta.
 
+## 0.17.0
+
+- **Pit lane speed limit: 80 km/h, everywhere.** Cars drove the lane at up to about 90 km/h on long circuits, and the garage exit in practice was much faster. Now driving down the lane always takes at least the time 80 km/h allows (the stop itself is on top), the 3D view never drives it quicker, and the speedometer shows 80.
+- **Cockpit camera.** A new **Cockpit** view from the driver's seat: an F1 steering wheel that turns with the steering (display with gear, speed, lap, position, DRS and ERS; shift lights; buttons; gloves), the halo, mirrors, the sides of the tub and the front tyres. Your own car is hidden in this view (it is the cockpit).
+- **The safety car.** When the safety car is out, the Mercedes-AMG GT 63 PRO 4MATIC+ (silver, light bar flashing, "SAFETY CAR" on the doors and the boot lid) leads the field, and pulls away when the safety car is in.
+- **Suzuka bridge fixes:** the piers were standing in the road underneath; now the deck is carried by a blue girder along each side, over the road, and piers only stand on the ramps, clear of the road. The underside of the deck is now visible from below.
+- Test hooks: `?testrace=<id>&sc=1` starts with the safety car out, `&at=0.4` starts 40% round the lap.
+
+## 0.16.0
+
+- **Suzuka International Racing Course** is the third official circuit (5.807 km, 18 turns, 53 laps, lap record 1:30.983 by Hamilton, 2019), and the first one that is not a replacement: it joins the calendar as a new round. It has 1 DRS detection point (the crossover) and 1 DRS zone (the main straight), a speed trap and the three sectors.
+- **The crossover.** Suzuka is a figure of eight, drawn from the official map. The road through Degner (turns 9 and 10, sector 2) goes OVER the back straight. On the 3D view it is a real bridge (ramps, concrete edge and piers) and the cars drive over it. The race itself doesn't change: a car only knows how far along the lap it is.
+- **Race screen on small windows.** New **Panels** button hides or shows the timing tower, team radio and pit wall cards. On a small window the top bar, tower, radio and toasts start below the bar (no more overlap), the radio starts folded, the pit wall sits on the left clear of the speedometer and scrolls instead of covering the track; under 800 px wide the tower and radio are hidden.
+- **Fix: a car that has just been passed no longer stops for a moment.** It used to freeze while the car that passed it moved back into its line just ahead; now it keeps the same distance behind and lets it pull away.
+- Tests: Suzuka (data, a lap that crosses itself exactly once, the bridge, a whole race), 127 checks in the DRS test.
+
+## 0.15.0
+
+- **Shanghai International Circuit** is the second official circuit (5.451 km, 16 turns, 2 DRS detection points and 2 DRS zones: the back straight and the main straight, speed trap, lap record 1:32.238). It takes the calendar place of the old Shanghai; saves with it still to come move to it.
+- **Official laps.** A race on an official circuit now runs the official number of laps whatever the series: Melbourne 58, Shanghai 56. Other circuits keep the laps of the series. The track card, race screen, weather forecast and AI strategies all use the right count.
+- **Test lab:** the circuit list is split into **Official circuits** (with their lap counts) and **Other circuits**, so official ones are easy to pick out and test. The "Race laps" label shows the official count.
+- Fix for long races: the starting fuel is capped, so a 58-lap race doesn't start with an impossible load.
+
+## 0.14.0
+
+- **Official tracks.** Circuits set up from the data on the official Formula 1 website, marked with a red **OFFICIAL** tag. The first is the **Melbourne Grand Prix Circuit** (5.303 km, 14 turns); it takes the place of the old Albert Park in the calendar, and saves with Albert Park still to come move to it.
+  - The track card shows the turns, the DRS zones, the lap record and the real race.
+  - On the Track map camera an official circuit is drawn like the official map: red, blue and yellow sectors, numbered turns, DRS zones, detection points and the speed trap.
+  - **Speed trap:** every car is timed; the fastest shows at the top of the race screen.
+- **DRS**, as in the real thing (on circuits with DRS data; Melbourne has 2 detection points and 4 activation zones).
+  - A car within one second of the car ahead at a detection point may open its rear wing in the zones that follow. Quicker down the straight, and overtakes stick more often.
+  - Not in the first two laps, not behind the safety car (or for two laps after it), not on a wet track.
+  - Cars with DRS open turn green in the timing tower; your pit wall shows DRS ready and DRS open, and the team tells your driver on the radio.
+- Fixed: a retired car or a car in the pits could keep a stale flag (for DRS).
+- New automatic test: `tests/drs-test.mjs`. Details: [docs/versions/0.14.0.md](docs/versions/0.14.0.md).
+
 ## 0.13.0
 
 - **Weather.** Every race weekend has a forecast (practice, qualifying, race), based on each circuit's real climate: Spa, Silverstone, Interlagos and Sepang are often wet, Bahrain and Abu Dhabi almost never.

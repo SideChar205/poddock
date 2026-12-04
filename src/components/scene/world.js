@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { pointAt } from '../../game/geometry.js'
 import { distanceAt } from '../../game/profile.js'
+import { bridgeHeight } from '../../game/elevation.js'
 import { ribbon, wall, TRACK_WIDTH } from './ribbon.js'
 import * as TX from './textures.js'
 
@@ -107,6 +108,41 @@ export function buildWorld({ scene, track, theme, inside, pitOff, pitD, cars, in
   // ---- the circuit ----
   const asphalt = add(ribbon(track, 0, 1, HALF, -HALF, { y: 0.03, uvScale: 28, samples: 3000 }), new THREE.MeshStandardMaterial({ map: TX.asphaltTexture(), roughness: 0.86 }))
   asphalt.material.map.wrapS = THREE.ClampToEdgeWrapping
+  // a bridge (a circuit that crosses itself): the road is lifted by the ribbons, here are its concrete edge and the piers
+  if (track.bridge) {
+    const br = track.bridge
+    const f0 = br.at - br.half - br.ramp
+    const f1 = br.at + br.half + br.ramp
+    const concrete = new THREE.MeshStandardMaterial({ color: '#9ca3af', roughness: 0.95 })
+    // the slab: a concrete face under each edge of the road (the walls are lifted with the road, so y is the thickness)
+    for (const s of [1, -1]) add(wall(track, f0, f1, s * (HALF + 0.6), -1.3, 0.02, { samples: 900, uvScale: 12 }), concrete)
+    // the underside, seen from the road below (both faces drawn, or the bridge would be see-through from underneath)
+    const soffit = new THREE.MeshStandardMaterial({ color: '#8b919b', roughness: 0.95, side: THREE.DoubleSide })
+    add(ribbon(track, f0, f1, HALF + 0.6, -(HALF + 0.6), { y: -1.3, samples: 900 }), soffit)
+    // over the road below, the deck is carried by a blue steel girder along each side (as at the real crossover), with no piers in the road
+    const girder = new THREE.MeshStandardMaterial({ color: '#2f6fdc', roughness: 0.5, metalness: 0.4, side: THREE.DoubleSide })
+    const g0 = br.at - br.half - 14 / L
+    const g1 = br.at + br.half + 14 / L
+    for (const s of [1, -1]) add(wall(track, g0, g1, s * (HALF + 0.65), -2.0, 0.5, { samples: 400, uvScale: 12 }), girder)
+    add(ribbon(track, g0, g1, HALF + 0.65, -(HALF + 0.65), { y: -2.0, samples: 400 }), girder)
+    // piers under the part that is well off the ground
+    const pier = new THREE.BoxGeometry(2.2, 1, 2.2).translate(0, 0.5, 0)
+    for (let m = -(br.half + br.ramp) * L + 10; m <= (br.half + br.ramp) * L - 10; m += 30) {
+      const f = br.at + m / L
+      const h = bridgeHeight(br, f)
+      if (h < 1.5) continue
+      const p = pointAt(track, f)
+      for (const s of [1, -1]) {
+        const o = s * (HALF - 1.8)
+        // never in the road underneath (or its run-off): the deck spans it
+        if (!clear(HALF + 6)(p.x + p.nx * o, p.y + p.ny * o, f)) continue
+        const mesh = add(pier, concrete, { cast: true })
+        mesh.scale.set(1, h - 1.3, 1)
+        mesh.position.set(p.x + p.nx * o, 0, p.y + p.ny * o)
+        mesh.rotation.y = Math.atan2(-p.dy, p.dx)
+      }
+    }
+  }
   const lineMat = new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.6 })
   for (const s of [1, -1]) add(ribbon(track, 0, 1, s * (HALF - 0.3), s * (HALF - 0.75), { y: 0.05, samples: 3000 }), lineMat)
 

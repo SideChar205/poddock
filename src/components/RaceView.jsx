@@ -52,7 +52,10 @@ export default function RaceView({ race: initial, trackDef, onFinish, debug = fa
   const [boxFor, setBoxFor] = useState(null) // which of your drivers is choosing tyres for a stop
   const [toasts, setToasts] = useState([])
   const [compact, setCompact] = useState(true) // the telemetry starts folded away, to see more of the race (▴ opens it)
-  const [radioOpen, setRadioOpen] = useState(true) // the team radio panel
+  // a small window starts with the team radio folded away, and the panels can all be hidden to see the race (Panels button)
+  const smallScreen = typeof window !== 'undefined' && (window.innerHeight < 900 || window.innerWidth < 1100)
+  const [radioOpen, setRadioOpen] = useState(!smallScreen) // the team radio panel
+  const [hud, setHud] = useState(true) // the timing tower, radio and pit wall cards
   const radioListRef = useRef(null)
   const seenEvent = useRef(0)
   // the start: five red lights come on one by one, then all go out
@@ -136,7 +139,7 @@ export default function RaceView({ race: initial, trackDef, onFinish, debug = fa
         const fc = race.cars.find((c) => c.id === followRef.current)
         const l = live.current[followRef.current]
         const mode = scene.mode
-        const near = { onboard: 1, driver: 1, rear: 0.9, chase: 0.75, tv: 0.4, heli: 0.25, map: 0.12 }[mode] ?? 0.5
+        const near = { onboard: 1, driver: 1, cockpit: 1, rear: 0.9, chase: 0.75, tv: 0.4, heli: 0.25, map: 0.12 }[mode] ?? 0.5
         if (st.phase === 'lights') sound.update({ rpm: 7000 + Math.random() * 3500, throttle: 0.5, kmh: 0, near })
         else if (fc && l) sound.update({ rpm: l.rpm, throttle: l.throttle, kmh: l.kmh, near, running: !fc.dnf && !(fc.finished && l.kmh < 5) })
       }
@@ -211,7 +214,7 @@ export default function RaceView({ race: initial, trackDef, onFinish, debug = fa
   const chooseCam = (m) => {
     setCamMode(m)
     // the cockpit cameras need the bottom of the screen: fold the telemetry away (the ▴ button brings it back)
-    if (m === 'onboard' || m === 'driver' || m === 'rear') setCompact(true)
+    if (m === 'onboard' || m === 'driver' || m === 'cockpit' || m === 'rear') setCompact(true)
     sceneRef.current?.setCamera(m)
   }
   const toggleMute = () => {
@@ -238,7 +241,7 @@ export default function RaceView({ race: initial, trackDef, onFinish, debug = fa
   }
 
   return (
-    <div className="race-view" onPointerDown={() => soundRef.current?.resume()}>
+    <div className={`race-view${hud ? '' : ' hud-off'}`} onPointerDown={() => soundRef.current?.resume()}>
       <div className="race-canvas" ref={wrapRef}>
         <canvas ref={canvasRef} />
       </div>
@@ -257,7 +260,11 @@ export default function RaceView({ race: initial, trackDef, onFinish, debug = fa
             LAP <b>{Math.min(lap, race.laps)}</b>/{race.laps}
           </div>
         )}
-        <div className="race-track">{race.track.name}</div>
+        <div className="race-track">
+          {race.track.name}
+          {race.track.official && <span className="official-tag" title="Set up from the official Formula 1 data: numbered turns, sectors, DRS and the speed trap">OFFICIAL</span>}
+          {race.trap && <span className="trap-note" title="Fastest through the speed trap">TRAP {race.trap.kmh} km/h {race.cars.find((o) => o.id === race.trap.id)?.driver.short}</span>}
+        </div>
         <WeatherNow rain={race.rain ?? 0} wet={race.wet ?? 0} />
         <div className="race-controls">
           {SPEEDS.map((s) => (
@@ -270,6 +277,9 @@ export default function RaceView({ race: initial, trackDef, onFinish, debug = fa
           </button>
         </div>
         <div className="race-controls">
+          <button className={`seg-btn${hud ? '' : ' on'}`} onClick={() => setHud((v) => !v)} title="Hide or show the timing tower, radio and pit wall cards">
+            {hud ? '🗖 Panels' : '🗖 Show panels'}
+          </button>
           <button className="seg-btn" onClick={toggleMute} title={muted ? 'Sound on' : 'Sound off'}>
             {muted ? '🔇' : '🔊'}
           </button>
@@ -310,9 +320,9 @@ export default function RaceView({ race: initial, trackDef, onFinish, debug = fa
         {rows.map((r) => (
           <button
             key={r.car.id}
-            className={`timing-row${r.car.isPlayer ? ' mine' : ''}${follow === r.car.id ? ' following' : ''}${r.car.dnf ? ' out' : ''}`}
+            className={`timing-row${r.car.isPlayer ? ' mine' : ''}${follow === r.car.id ? ' following' : ''}${r.car.dnf ? ' out' : ''}${r.car.drs ? ' drs' : ''}`}
             onClick={() => followCar(r.car.id)}
-            title="Follow with the camera"
+            title={r.car.drs ? `${r.car.driver.name}: DRS open` : 'Follow with the camera'}
           >
             <span className="t-pos">{r.pos}</span>
             <span className="t-bar" style={{ background: r.car.color }} />
@@ -539,6 +549,7 @@ export default function RaceView({ race: initial, trackDef, onFinish, debug = fa
                       </button>
                     ))}
                     {c.push === 'push' && c.ers <= 0 && <span className="pw-small warn-txt">Battery flat</span>}
+                    {race.drs && (c.drs ? <span className="pw-small drs-open" title="Rear wing open: quicker down the straight, easier to pass">DRS open</span> : c.drsOk?.some(Boolean) && <span className="pw-small drs-ready" title="Within a second at the detection point: DRS in the next zone">DRS ready</span>)}
                   </div>
                   <div className="pw-row orders">
                     {[

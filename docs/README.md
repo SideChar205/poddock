@@ -15,6 +15,10 @@ The full steps, with the test commands, are in [CONTRIBUTING.md](../CONTRIBUTING
 
 | Version | Date | What it was about |
 |---|---|---|
+| [0.17.0](versions/0.17.0.md) | 2026-12-04 | Pit limit, cockpit camera, safety car |
+| [0.16.0](versions/0.16.0.md) | 2026-12-04 | Suzuka and its bridge, race screen on small windows |
+| [0.15.0](versions/0.15.0.md) | 2026-12-04 | Shanghai, official laps, Test lab split |
+| [0.14.0](versions/0.14.0.md) | 2026-12-04 | Official tracks (Melbourne) and DRS |
 | [0.13.0](versions/0.13.0.md) | 2026-12-04 | Weather, injuries and reserve drivers |
 | [0.12.0](versions/0.12.0.md) | 2026-12-04 | R&D projects, worn parts, set-ups, test days, new traits |
 | [0.11.2](versions/0.11.2.md) | 2026-12-04 | Contributing guide |
