@@ -8,6 +8,8 @@ import { trackPace, trackGeometry } from './tracks.js'
 import { distanceAt, speedAt } from './profile.js'
 import { pointAt } from './geometry.js'
 import { has } from './traits.js'
+import { setupPace, setupWear, setupOvertake } from './setup.js'
+import { rainAt, wetPenalty, wetWear, isWetTyre, tyreKind, idealKind, weatherWord } from './weather.js'
 import { makeRng } from './rng.js'
 import { TYRES, PUSH, POINTS } from './series.js'
 import { say, sayAll } from './radio.js'
@@ -35,15 +37,19 @@ function lapTimeFor(race, car, rng) {
   f -= (carScore(car.car, race.track) - 50) * 0.0005 // the car: about ±2.5%
   f -= (car.driver.pace - 50) * 0.00032 // the driver: about ±1.6%
   f -= tyre.pace
-  f += tyre.wear * age * race.track.wear * push.wear * (car.prep?.wear ?? 1) * (has(car.driver, 'tyres') ? 0.85 : 1)
+  f += tyre.wear * age * race.track.wear * push.wear * (car.prep?.wear ?? 1) * setupWear(car.setup) * (has(car.driver, 'tyres') ? 0.85 : 1) * wetWear(car.tyre, race.wet ?? 0)
   f -= car.prep?.pace ?? 0 // how well the car was set up in practice
+  f -= setupPace(car.setup, race.track) // wing and suspension: right (or wrong) for this circuit
+  if (race.track.street && has(car.driver, 'street')) f -= 0.003
   if (age > lifeLaps) f += (age - lifeLaps) * 0.006 // past the tyre's life: the "cliff"
   f += push.pace
-  f += 0.012 * Math.max(0, 1 - car.lap / race.laps) // heavy with fuel early on
-  if (car.lap === 0 && !race.practice) f += has(car.driver, 'starter') ? 0.018 : 0.035 // standing start
+  f += 0.012 * Math.max(0, 1 - car.lap / race.laps) * (has(car.driver, 'saver') ? 0.8 : 1) // heavy with fuel early on (a fuel saver starts lighter)
+  if (car.lap === 0 && !race.practice) f += (has(car.driver, 'starter') ? 0.018 : 0.035) + (has(car.driver, 'rookie') ? 0.01 : 0) // standing start
   if (has(car.driver, 'racer')) f -= 0.002 // quicker over a race distance
   if (has(car.driver, 'wild')) f -= 0.001
-  f += rng.gauss() * 0.004 * (1.3 - car.driver.consistency / 100) * (has(car.driver, 'wild') ? 1.4 : has(car.driver, 'cool') ? 0.7 : 1)
+  if (has(car.driver, 'wetace')) f -= 0.006 * (race.wet ?? 0) // at home in the rain
+  f += rng.gauss() * 0.004 * (race.wet ?? 0) // the wet makes everyone a bit less consistent
+  f += rng.gauss() * 0.004 * (1.3 - car.driver.consistency / 100) * (has(car.driver, 'wild') ? 1.4 : has(car.driver, 'cool') ? 0.7 : 1) * (has(car.driver, 'veteran') ? 0.85 : 1)
   return race.baseLap * (1 + f)
 }
 
@@ -53,7 +59,8 @@ function lapTimeFor(race, car, rng) {
  *              strategy: { start, stops: [{ lap, tyre }], push } }]  (in grid order)
  */
 // practice: a free practice session of that many seconds instead of a race (no start, no result, just laps)
-export function createRace({ series, track, entrants, laps = series.laps, seed = 1, practice = 0 }) {
+// weather: rain (0..1) at the start of each lap (see weather.js); empty = a dry race
+export function createRace({ series, track, entrants, laps = series.laps, seed = 1, practice = 0, weather = null }) {
   const rng = makeRng(seed)
   const n = entrants.length
   const race = {
@@ -61,13 +68,19 @@ export function createRace({ series, track, entrants, laps = series.laps, seed =
     practice: practice > 0,
     session: practice,
     laps,
-    track: { id: track.id, name: track.name, length: track.length, power: track.power, overtaking: track.overtaking, wear: track.wear },
+    track: { id: track.id, name: track.name, length: track.length, power: track.power, overtaking: track.overtaking, wear: track.wear, street: !!track.street },
     series: { id: series.id, pitLoss: series.pitLoss, speed: series.speed },
     baseLap: baseLapTime(series, track),
     sectors: sectorShares(track), // where sectors 2 and 3 start (share of the lap time)
     pitEntry: pitEntryShare(track), // where the pit entry lane starts, before the line (share of the lap time)
     bestSectors: [null, null, null],
     fuelStart: 18 + laps * 5, // kg
+    // weather: the rain timeline, the rain now, and how wet the track is (it lags behind the rain: it takes a while to
+    // soak and longer to dry)
+    rainTL: weather?.length ? [...weather] : [0],
+    rain: rainAt(weather, 0),
+    wet: Math.min(1, rainAt(weather, 0) * 1.15),
+    wetKind: idealKind(Math.min(1, rainAt(weather, 0) * 1.15)),
     sc: null, // safety car: { untilLap }
     checkered: false,
     done: false,
@@ -86,6 +99,8 @@ export function createRace({ series, track, entrants, laps = series.laps, seed =
       outLap: practice > 0,
       program: 'setup',
       data: { setup: 0, tyres: 0, quali: 0 }, // what the team learned in practice, %
+      log: [], // practice / test day: every timed lap { lap, time, tyre, age, setup, sectors }
+      setupNext: null, // practice / test day: a set-up change waiting for the next pit stop
       lap: 0,
       tyre: e.strategy.start,
       tyreAge: 0,
@@ -123,6 +138,13 @@ export function createRace({ series, track, entrants, laps = series.laps, seed =
       bestSectors: [null, null, null],
     })),
   }
+  // a wet start: the AI teams start on the right tyres (your cars start on what you chose)
+  if (race.wetKind !== 'slick')
+    for (const car of race.cars)
+      if (!car.isPlayer && !isWetTyre(car.tyre)) {
+        car.tyre = race.wetKind
+        car.used = [race.wetKind]
+      }
   Object.defineProperty(race, 'geo', { value: trackGeometry(track), enumerable: false })
   for (const car of race.cars) car.lapTime = lapTimeFor(race, car, rng)
   if (race.practice) {
@@ -200,7 +222,7 @@ function nextCornerSide(race, car) {
 }
 
 // the tyres' working window: around 100 °C. Pushing heats them, saving and the safety car cool them.
-const TYRE_HEAT = { soft: 6, medium: 0, hard: -6 }
+const TYRE_HEAT = { soft: 6, medium: 0, hard: -6, inter: -4, wet: -8 }
 const PUSH_HEAT = { save: -12, normal: 0, push: 12 }
 const ERS_RATE = { save: 0.7, normal: 0.15, push: -1.0 } // % per second
 const FUEL_RATE = { save: 0.9, normal: 1, push: 1.12 }
@@ -210,15 +232,21 @@ function updateTelemetry(race, car, dt) {
   // defending off-line (and attacking in the dirty air) heats the tyres
   const fight = (car.order === 'defend' && car.underAttack) || (car.order === 'attack' && car.chasing) ? 9 : 0
   const eq = 100 + TYRE_HEAT[car.tyre] + PUSH_HEAT[car.push] + (race.track.wear - 1) * 20 - (race.sc ? 28 : 0) + fight - (has(car.driver, 'tyres') ? 4 : 0)
-  car.tyreTemp += (eq - car.tyreTemp) * Math.min(1, dt / 25)
+  // a wet track cools slicks right down; wet tyres on a dry track overheat
+  const w = race.wet ?? 0
+  const eqWet = eq - (isWetTyre(car.tyre) ? 0 : w * 30) + (isWetTyre(car.tyre) ? (1 - w) * (car.tyre === 'wet' ? 34 : 22) : 0)
+  car.tyreTemp += (eqWet - car.tyreTemp) * Math.min(1, dt / 25)
   // team orders use the battery: attacking (overtake mode) and defending burn it faster
   const orderDrain = car.order === 'attack' && car.chasing ? 2.5 : car.order === 'defend' && car.underAttack ? 1.5 : 0
-  car.ers = Math.max(0, Math.min(100, car.ers + (race.sc ? 1 : ERS_RATE[car.push] - orderDrain) * dt))
-  car.fuel = Math.max(0.5, car.fuel - (race.fuelStart / (race.laps * race.baseLap)) * FUEL_RATE[car.push] * (race.sc ? 0.6 : 1) * dt)
+  const saver = has(car.driver, 'saver')
+  const regen = ERS_RATE[car.push] > 0 && saver ? 1.3 : 1
+  car.ers = Math.max(0, Math.min(100, car.ers + (race.sc ? 1 : ERS_RATE[car.push] * regen - orderDrain) * dt))
+  car.fuel = Math.max(0.5, car.fuel - (race.fuelStart / (race.laps * race.baseLap)) * FUEL_RATE[car.push] * (saver ? 0.9 : 1) * (race.sc ? 0.6 : 1) * dt)
 }
 
 // how much slower than its planned lap the car is right now (cold or overheated tyres, a flat battery when pushing)
-const paceNow = (car) => 1 + tyreGripLoss(car.tyreTemp) + (car.push === 'push' && car.ers <= 0 ? -PUSH.push.pace : 0) + (car.damage?.pace ?? 0)
+// (and the weather: how much grip these tyres have on a track this wet)
+const paceNow = (car, race) => 1 + tyreGripLoss(car.tyreTemp) + (car.push === 'push' && car.ers <= 0 ? -PUSH.push.pace : 0) + (car.damage?.pace ?? 0) + wetPenalty(car.tyre, race.wet ?? 0)
 
 function sectorTick(race, car, prev, dt) {
   const frac = car.progress - Math.floor(car.progress)
@@ -273,6 +301,7 @@ const running = (c) => !c.finished && !c.dnf
 const frac = (x) => ((x % 1) + 1) % 1
 function addEvent(race, kind, text, car = null) {
   race.events.push({ id: ++race.eventId, t: race.t, lap: leaderLap(race), kind, text, car })
+  if (kind === 'weather') (race.weatherLog ??= []).push({ lap: leaderLap(race), text }) // kept for the whole race
   if (race.events.length > 60) race.events.shift()
 }
 export const leaderLap = (race) => Math.min(race.laps, Math.max(0, ...race.cars.map((c) => c.lap)) + 1)
@@ -282,7 +311,10 @@ function startPit(race, car, rng, reason) {
   let tyre = car.boxNext
   if (!tyre) {
     const next = car.plan.find((s) => s.lap >= car.lap)
-    tyre = next?.tyre ?? (lapsLeft <= TYRES.soft.life * race.laps ? 'soft' : lapsLeft <= TYRES.medium.life * race.laps ? 'medium' : 'hard')
+    tyre = next?.tyre ?? slickFor(race, lapsLeft)
+    // the plan was made for the dry (or the wet): the engineers fit what the track needs now
+    const want = wantedKind(isWetTyre(tyre) ? tyre : 'soft', race.wet ?? 0)
+    if (want !== tyreKind(tyre)) tyre = want === 'slick' ? slickFor(race, lapsLeft) : want
   }
   car.plan = car.plan.filter((s) => s.lap > car.lap)
   car.boxNext = null
@@ -331,10 +363,13 @@ function crossLine(race, car, rng, at = race.t) {
   car.sector = 0
   car.lap += 1
   car.lapStart = at
+  // a lap with the safety car out (at either end of it) doesn't count as a best lap
+  const scLap = !!race.sc || car.scLap
+  car.scLap = !!race.sc
   if (car.lap > 1 || time > 0) {
     car.lastLap = time
-    if (car.lap > 1 && (car.bestLap === null || time < car.bestLap)) car.bestLap = time
-    if (car.lap > 1 && !race.sc && (race.fastest === null || time < race.fastest.time)) {
+    if (car.lap > 1 && !scLap && (car.bestLap === null || time < car.bestLap)) car.bestLap = time
+    if (car.lap > 1 && !scLap && (race.fastest === null || time < race.fastest.time)) {
       race.fastest = { id: car.id, time, lap: car.lap }
       if (car.lap > 3) {
         addEvent(race, 'fastest', `Fastest lap: ${car.driver.short} ${fmtLap(time)}`, car.id)
@@ -352,7 +387,7 @@ function crossLine(race, car, rng, at = race.t) {
     }
     car.finished = true
     car.total = at
-    if (car.used.length < 2) {
+    if (car.used.length < 2 && !car.used.some(isWetTyre)) {
       car.penalty = 25
       car.total += 25
       addEvent(race, 'penalty', `${car.driver.short}: +25s, didn't use two tyre types`, car.id)
@@ -365,8 +400,12 @@ function crossLine(race, car, rng, at = race.t) {
 
   // problems (checked once a lap)
   const push = PUSH[car.push]
-  if (rng.chance((1 - car.car.reliability / 100) * 0.012 * (0.5 + push.risk / 2))) return retire(race, car, rng.pick(['Engine', 'Gearbox', 'Hydraulics', 'Brakes']), rng)
-  const crashTrait = has(car.driver, 'wild') ? 1.8 : has(car.driver, 'cool') ? 0.6 : 1
+  if (rng.chance((1 - car.car.reliability / 100) * 0.012 * (0.5 + push.risk / 2) * (has(car.driver, 'sympathy') ? 0.7 : 1))) return retire(race, car, rng.pick(['Engine', 'Gearbox', 'Hydraulics', 'Brakes']), rng)
+  const crashTrait =
+    (has(car.driver, 'wild') ? 1.8 : has(car.driver, 'cool') ? 0.6 : 1) *
+    (race.track.street && has(car.driver, 'street') ? 0.7 : 1) *
+    (car.lap <= 2 && has(car.driver, 'rookie') ? 2 : 1) *
+    weatherRisk(race, car)
   if (rng.chance(0.0055 * push.risk * crashTrait * (1.3 - car.driver.consistency / 100) * (1.3 - race.track.overtaking * 0.5))) return retire(race, car, 'Crash', rng)
 
   // safety car ends at the line once its laps are done
@@ -383,6 +422,11 @@ function crossLine(race, car, rng, at = race.t) {
       say(race, car, 'tyres')
     }
     if (race.laps - car.lap === 1) say(race, car, 'lastLap')
+    const want = wantedKind(car.tyre, race.wet ?? 0)
+    if (want !== tyreKind(car.tyre) && car.weatherWarned !== want + car.stops) {
+      car.weatherWarned = want + car.stops
+      say(race, car, want === 'slick' ? 'drying' : 'wetTyres', { tyre: want === 'slick' ? 'slick' : TYRES[want].name })
+    }
     const rival = car.chasing && !race.sc ? race.cars.find((o) => o.id === car.chasing) : null
     if (rival) say(race, car, 'gapAhead', { r: rival.driver.short, gap: ((rival.progress - car.progress) * race.baseLap).toFixed(1) })
   }
@@ -410,8 +454,17 @@ function pitCall(race, car, lap) {
   const lapsLeft = race.laps - lap
   if (lapsLeft < 1) return null
   if (car.boxNext) return ''
+  if (!car.isPlayer) {
+    // the weather: the AI teams change to the right tyres (some react a lap sooner than others)
+    const want = wantedKind(car.tyre, race.wet ?? 0)
+    if (want !== tyreKind(car.tyre) && rng01(race, car) < 0.5 + car.driver.racecraft / 250) {
+      car.boxNext = want === 'slick' ? slickFor(race, lapsLeft) : want
+      return want === 'slick' ? 'slicks: the track is drying' : `${TYRES[want].name.toLowerCase()}s for the rain`
+    }
+  }
   if (car.damage && !car.isPlayer) {
-    car.boxNext = lapsLeft <= TYRES.soft.life * race.laps ? 'soft' : car.tyre === 'hard' ? 'medium' : 'hard'
+    const kind = wantedKind(car.tyre, race.wet ?? 0)
+    car.boxNext = kind !== 'slick' ? kind : lapsLeft <= TYRES.soft.life * race.laps ? 'soft' : car.tyre === 'hard' ? 'medium' : 'hard'
     return `${car.damage.kind} damage`
   }
   const life = TYRES[car.tyre].life * race.laps
@@ -419,16 +472,60 @@ function pitCall(race, car, lap) {
   if (!car.isPlayer) {
     const worn = car.tyreAge > life + 1 && lapsLeft > 2
     const cheapStop = race.sc && car.tyreAge > life * 0.4 && lapsLeft > 3 && car.plan.length > 0
-    const mustStop = car.used.length < 2 && lapsLeft === 1
+    const mustStop = car.used.length < 2 && !car.used.some(isWetTyre) && lapsLeft === 1
     if (planned || worn || cheapStop || mustStop) return cheapStop && !planned ? 'under the safety car' : worn && !planned ? 'worn tyres' : ''
     return null
   }
-  if (car.used.length < 2 && lapsLeft === 1 && car.plan.length === 0) {
+  if (car.used.length < 2 && !car.used.some(isWetTyre) && race.wetKind === 'slick' && lapsLeft === 1 && car.plan.length === 0) {
     // the player forgot: the team calls them in so they don't get a penalty
     car.boxNext = car.tyre === 'hard' ? 'medium' : 'hard'
     return 'mandatory stop'
   }
   return planned ? '' : null
+}
+
+// ---- weather ----
+// rain from the timeline (leader laps in a race, session time in practice); the track soaks quickly and dries slowly
+function updateWeather(race, dt) {
+  const x = race.practice ? race.t / race.baseLap : Math.max(0, ...race.cars.map((c) => c.progress))
+  const rain = rainAt(race.rainTL, x)
+  const wasRaining = (race.rain ?? 0) >= 0.12
+  race.rain = rain
+  const target = Math.min(1, rain * 1.15)
+  const w = race.wet ?? 0
+  const rate = target > w ? 1 / (0.7 * race.baseLap) : 1 / (3.2 * race.baseLap)
+  race.wet = Math.max(0, Math.min(1, w + (target - w) * Math.min(1, dt * rate * 3)))
+  if (!wasRaining && rain >= 0.12) {
+    addEvent(race, 'weather', `${weatherWord(rain)} is falling!`)
+    for (const car of race.cars) if (car.isPlayer && running(car)) say(race, car, 'rain')
+  } else if (wasRaining && rain < 0.12) addEvent(race, 'weather', 'The rain has stopped.')
+  const kind = wantedKind(race.wetKind === 'slick' ? 'soft' : race.wetKind, race.wet)
+  if (kind !== race.wetKind) {
+    race.wetKind = kind
+    addEvent(race, 'weather', kind === 'slick' ? 'The track is drying: time for slicks' : kind === 'inter' ? 'The track is wet: intermediates are the tyre now' : 'Standing water: full wets needed')
+  }
+}
+// the kind of tyre a car on these tyres should change to (a gap between the switch points, so nobody flip-flops)
+function wantedKind(tyre, wet) {
+  const kind = tyreKind(tyre)
+  if (kind === 'slick') return wet >= 0.3 ? (wet >= 0.85 ? 'wet' : 'inter') : 'slick'
+  if (kind === 'inter') return wet < 0.18 ? 'slick' : wet >= 0.88 ? 'wet' : 'inter'
+  return wet < 0.18 ? 'slick' : wet < 0.72 ? 'inter' : 'wet'
+}
+// the slick for the laps that are left
+const slickFor = (race, lapsLeft) => (lapsLeft <= TYRES.soft.life * race.laps ? 'soft' : lapsLeft <= TYRES.medium.life * race.laps ? 'medium' : 'hard')
+// a repeatable "dice roll" for a car's weather call that doesn't touch the race's random numbers
+function rng01(race, car) {
+  let h = 2166136261
+  for (const ch of `${car.id}:${car.lap}:${race.wetKind}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619)
+  return ((h >>> 0) % 1000) / 1000
+}
+// how much more likely a mistake is in these conditions (slicks on a wet track are a handful)
+function weatherRisk(race, car) {
+  const w = race.wet ?? 0
+  if (w < 0.05) return 1
+  const wrong = !isWetTyre(car.tyre) ? Math.max(0, w - 0.25) * 8 : 0
+  return (1 + w * 1.2 + wrong) * (has(car.driver, 'wetace') ? 0.6 : 1)
 }
 
 // practice: a lap is done. Timed laps count towards the programme the car is running.
@@ -452,16 +549,27 @@ function practiceLap(race, car, rng, at) {
     if (car.bestLap === null || time < car.bestLap) car.bestLap = time
     if (race.fastest === null || time < race.fastest.time) race.fastest = { id: car.id, time, lap: car.lap }
     const prog = PROGRAMMES[car.program] ?? PROGRAMMES.setup
-    const ok = car.program !== 'quali' || (car.tyre === 'soft' && car.tyreAge <= 3)
+    const ok = car.program !== 'quali' || ((car.tyre === 'soft' || isWetTyre(car.tyre)) && car.tyreAge <= 3)
     const okLong = car.program !== 'long' || car.tyreAge >= 2
-    if (ok && okLong) for (const [k, v] of Object.entries(prog.gain)) car.data[k] = Math.min(100, car.data[k] + v)
+    const learn = has(car.driver, 'learner') ? 1.3 : 1
+    if (ok && okLong) for (const [k, v] of Object.entries(prog.gain)) car.data[k] = Math.min(100, Math.round(car.data[k] + v * learn))
+    car.log.push({ lap: car.laps, time, tyre: car.tyre, age: car.tyreAge, setup: car.setup ? { ...car.setup } : null, sectors: car.lastSectors.slice(), proto: !!car.proto, inLap: !!car.boxNext })
+    if (car.log.length > 80) car.log.shift()
   }
   car.outLap = false
   car.pitNext = null
   car.entering = false
+  // practice: the team changes to the right tyres for the weather by itself
+  const want = wantedKind(car.tyre, race.wet ?? 0)
+  if (!car.boxNext && want !== tyreKind(car.tyre)) car.boxNext = want === 'slick' ? 'medium' : want
   if (car.boxNext) {
     startPit(race, car, rng, '')
     car.outLap = true // the lap out of the pits isn't a timed lap
+    if (car.setupNext) {
+      // the mechanics change the wing and suspension while it's in
+      car.setup = { ...car.setupNext }
+      car.setupNext = null
+    }
   }
   car.lapTime = lapTimeFor(race, car, rng)
 }
@@ -490,6 +598,7 @@ export function stepRace(race, seconds) {
     const dt = Math.min(DT, left)
     left -= dt
     race.t += dt
+    updateWeather(race, dt)
     const scSpeed = race.sc ? 1 / (race.baseLap * 1.45) : null
     // leader first, so each car reacts to where the car ahead already is
     const order = race.order.map((id) => byId[id]).filter(running)
@@ -535,7 +644,7 @@ export function stepRace(race, seconds) {
         }
         continue // in the pit lane: the others go past
       }
-      let speed = 1 / (car.lapTime * paceNow(car))
+      let speed = 1 / (car.lapTime * paceNow(car, race))
       if (scSpeed !== null) {
         // behind the safety car: slow, but cars catch up to the queue
         const gapLaps = ahead ? ahead.progress - car.progress : 0
@@ -643,7 +752,11 @@ export function stepRace(race, seconds) {
                 if (has(car.driver, 'overtaker')) chance *= 1.4
                 if (has(A.driver, 'defender')) chance *= 0.7
                 if (car.lap === 0 && has(car.driver, 'starter')) chance *= 1.5
-                chance = Math.min(0.92, chance)
+                chance *= setupOvertake(car.setup) // low wing: quicker down the straights
+                chance *= 1 - (race.wet ?? 0) * 0.25 // spray and less grip: harder to pass in the wet
+                // a team player waves a quicker team-mate through
+                if (A.teamId === car.teamId && has(A.driver, 'teamplayer') && quicker > 0) chance = 0.95
+                chance = Math.min(0.95, chance)
               }
               car.battle = (attack ? 1.0 : 2.2) * (has(car.driver, 'aggressive') ? 0.6 : 1)
               const side = car.look?.side ?? (rng.chance(0.5) ? 1 : -1) // the side it's been showing a nose
@@ -666,8 +779,9 @@ export function stepRace(race, seconds) {
                 car.move = { on: A.id, side, t: rng.range(1.2, 2.2), success: false }
                 if (!race.practice && (car.isPlayer || A.isPlayer) && attack) addEvent(race, 'attempt', `${car.driver.short} has a look at ${A.driver.short}: no way through this time`, car.id)
                 // ...and now and then it ends in contact (more likely for drivers with less racecraft, and when it's on the limit)
-                const risk = 0.035 * (1.6 - (car.driver.racecraft + A.driver.racecraft) / 200) * (attack ? 0.8 : 1) * (defend ? 1.1 : 1) * (has(car.driver, 'aggressive') ? 1.4 : 1) * (has(car.driver, 'cool') ? 0.7 : 1)
-                if (!race.practice && rng.chance(risk)) contact(race, car, A, rng)
+                const risk = 0.035 * (1.6 - (car.driver.racecraft + A.driver.racecraft) / 200) * (attack ? 0.8 : 1) * (defend ? 1.1 : 1) * (has(car.driver, 'aggressive') ? 1.4 : 1) * (has(car.driver, 'cool') ? 0.7 : 1) * (1 + (race.wet ?? 0) * 0.8)
+                const friendly = A.teamId === car.teamId && (has(A.driver, 'teamplayer') || has(car.driver, 'teamplayer'))
+                if (!race.practice && !friendly && rng.chance(risk)) contact(race, car, A, rng)
               }
             }
           }
@@ -792,11 +906,20 @@ export function command(race, id, cmd) {
     if (cmd.box) say(race, car, 'boxAck', { tyre: TYRES[cmd.box].name })
     else if (was) say(race, car, 'boxCancel')
   }
+  if (cmd.setup && race.practice) {
+    // practice / test day: a new set-up. The car comes in for it on its next lap (same tyres back on).
+    if (car.garageStart && car.pitTimer > 0) car.setup = { wing: cmd.setup.wing, susp: cmd.setup.susp } // still in the garage: done before it goes out
+    else {
+      car.setupNext = { wing: cmd.setup.wing, susp: cmd.setup.susp }
+      if (!car.boxNext) car.boxNext = car.tyre
+    }
+  }
   if (cmd.program && race.practice) {
     // practice: switch programme. The car pits for the tyres the programme needs.
     car.program = cmd.program
     car.push = PROGRAMMES[cmd.program].push
-    const want = cmd.program === 'quali' ? 'soft' : cmd.program === 'long' ? (car.tyre === 'soft' ? 'medium' : car.tyre) : car.tyre
+    const wetKind = wantedKind(car.tyre, race.wet ?? 0)
+    const want = wetKind !== 'slick' ? wetKind : cmd.program === 'quali' ? 'soft' : cmd.program === 'long' ? (car.tyre === 'soft' || isWetTyre(car.tyre) ? 'medium' : car.tyre) : isWetTyre(car.tyre) ? 'medium' : car.tyre
     car.boxNext = want !== car.tyre || cmd.program === 'quali' ? want : null
     say(race, car, cmd.program === 'quali' ? 'progQuali' : cmd.program === 'long' ? 'progLong' : 'progSetup')
   }
@@ -844,7 +967,10 @@ export function results(race) {
 }
 
 // qualifying: one flying lap each on fresh softs (with some risk of a mistake)
-export function qualifying({ series, track, entrants, seed = 1 }) {
+// rain: how wet qualifying is (0..1): everyone on the right tyres, slower, more mistakes, wet-weather aces shine
+export function qualifying({ series, track, entrants, seed = 1, rain = 0 }) {
+  const wet = Math.min(1, rain * 1.15)
+  const kind = idealKind(wet)
   const rng = makeRng(seed)
   const base = baseLapTime(series, track)
   return entrants
@@ -852,13 +978,18 @@ export function qualifying({ series, track, entrants, seed = 1 }) {
       let f = 0
       f -= (carScore(e.car, track) - 50) * 0.0007
       f -= (e.driver.pace - 50) * 0.0005
-      f -= TYRES.soft.pace
+      f -= kind === 'slick' ? TYRES.soft.pace : 0
+      f += kind === 'slick' ? wetPenalty('soft', wet) : wetPenalty(kind, wet)
+      if (has(e.driver, 'wetace')) f -= 0.006 * wet
+      f += rng.gauss() * 0.005 * wet
       f -= (e.prep?.pace ?? 0) + (e.prep?.qualiPace ?? 0)
+      f -= setupPace(e.setup, track)
+      if (track.street && has(e.driver, 'street')) f -= 0.003
       if (has(e.driver, 'qualifier')) f -= 0.003
       if (has(e.driver, 'racer')) f += 0.001
       f += rng.gauss() * 0.004 * (1.3 - e.driver.consistency / 100)
-      const slip = has(e.driver, 'cool') ? 0.5 : has(e.driver, 'wild') ? 1.8 : 1
-      if (rng.chance(0.04 * slip * (1.3 - e.driver.consistency / 100) * (e.prep?.qualiMistake ?? 1))) f += rng.range(0.01, 0.03) // a mistake
+      const slip = (has(e.driver, 'cool') ? 0.5 : has(e.driver, 'wild') ? 1.8 : 1) * (has(e.driver, 'veteran') ? 0.7 : 1) * (has(e.driver, 'rookie') ? 1.5 : 1)
+      if (rng.chance(0.04 * (1 + wet * 2) * slip * (1.3 - e.driver.consistency / 100) * (e.prep?.qualiMistake ?? 1))) f += rng.range(0.01, 0.03) // a mistake
       return { id: e.id, time: base * (1 + f) }
     })
     .sort((a, b) => a.time - b.time)

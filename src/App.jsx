@@ -4,6 +4,7 @@ import NewCareer from './screens/NewCareer.jsx'
 import HQ from './screens/HQ.jsx'
 import Weekend from './screens/Weekend.jsx'
 import TestLab from './screens/TestLab.jsx'
+import TestDay from './screens/TestDay.jsx'
 import * as C from './game/career.js'
 import { saveSlot } from './game/save.js'
 import RaceView from './components/RaceView.jsx'
@@ -45,6 +46,7 @@ function Game() {
   // the test lab's throwaway career (kept apart from `career`, so it is never autosaved)
   const [testCareer, setTestCareer] = useState(null)
   const [testOpts, setTestOpts] = useState(null)
+  const [testDayTrack, setTestDayTrack] = useState(null) // a private test day booked from HQ
 
   // autosave whenever the career changes
   useEffect(() => {
@@ -88,7 +90,31 @@ function Game() {
     )
   }
   if (screen === 'hq' && career) {
-    return <HQ career={career} setCareer={setCareer} onRace={() => setScreen('weekend')} onQuit={() => setScreen('title')} />
+    return (
+      <HQ
+        career={career}
+        setCareer={setCareer}
+        onRace={() => setScreen('weekend')}
+        onQuit={() => setScreen('title')}
+        onTestDay={(trackId) => {
+          setTestDayTrack(trackId)
+          setScreen('testDay')
+        }}
+      />
+    )
+  }
+  if (screen === 'testDay' && career && testDayTrack) {
+    return (
+      <TestDay
+        career={career}
+        setCareer={setCareer}
+        trackId={testDayTrack}
+        onDone={(c) => {
+          setCareer(c)
+          setScreen('hq')
+        }}
+      />
+    )
   }
   if (screen === 'weekend' && career) {
     return (

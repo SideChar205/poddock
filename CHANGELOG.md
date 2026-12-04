@@ -2,6 +2,46 @@
 
 Paddock uses semantic versioning (MAJOR.MINOR.PATCH). Below 1.0.0 the game is in beta.
 
+## 0.13.0
+
+- **Weather.** Every race weekend has a forecast (practice, qualifying, race), based on each circuit's real climate: Spa, Silverstone, Interlagos and Sepang are often wet, Bahrain and Abu Dhabi almost never.
+  - Rain can start, get heavier and stop during a race. The track soaks quickly and dries slowly.
+  - New **Intermediate** and **Wet** tyres. Slicks on a wet track are slow and slide off; wets on a drying track overheat. Running either wet tyre lifts the two-dry-tyres rule.
+  - AI teams change tyres for the weather. For your cars the pit wall tells you on the radio, and you call the stop. Planned stops get the tyre the track needs.
+  - Wet qualifying is slower and has more mistakes. On the grid you can still change your start tyres.
+  - In 3D: falling rain, spray behind the cars, grey skies, fog, and a dark, shiny wet track. The race screen shows the weather and how wet the track is.
+  - New trait: 🌧 **Wet-weather ace**.
+- **Injuries.** A heavy crash or a big collision can injure a driver (about one in five crashes). They usually miss 1 or 2 races, sometimes 3 or 5. Injuries heal race by race and over the winter. AI drivers get injured too.
+- **Reserve drivers.** Every team now has three drivers: two race, one is the reserve.
+  - Choose your two racers on the Drivers tab, or on each race weekend. The reserve steps in when a race driver is injured.
+  - A driver who sits a race out is paid 40% of their salary for it.
+  - Any two drivers can drive at a test day. Old saves get a reserve for every team.
+- Test lab: choose the weather (real climate, dry, a shower, wet).
+- Fixed: a lap with the safety car out could count as a driver's best lap (and look quicker than a racing lap).
+- New automatic test: `tests/weather-test.mjs`. Details: [docs/versions/0.13.0.md](docs/versions/0.13.0.md).
+
+## 0.12.0
+
+- **R&D projects** replace the one-click upgrade. Per part, pick a quick fix (1 race, safe), a development (2 races, better value) or a major redesign (3 races, the most performance, real risk). A project can disappoint or beat expectations; a better car designer improves the odds, and you can stop a project for half the money back.
+- **Parts that wear out:** the engine (about 5 races) and gearbox (about 4) lose life every race and test day. Past their life the car loses power and breaks down more often. Fit new ones when you choose (they cost money); every season starts with fresh ones.
+- **Car set-up per circuit:** wing level and suspension for each car on the strategy screen. Every circuit has a best set-up; the textbook one gets close, and your race engineer's advice gets sharper the more you know (set-up work in practice, test days). Change the set-up from the pit wall in practice (the car comes in for it). More wing is kinder to the tyres, less wing helps overtaking.
+- **Compare chart:** every car part by part, sorted by how well it suits the next circuit, plus a line chart of your car against the field average and the best car through the season.
+- **Test day at HQ:** book any circuit between two races (one per gap, costs money and a little engine life). Only your two cars, in 3D: compare set-ups, read lap and sector times, and run the R&D parts still being built (prototype parts), which halves their risk. What you learn carries into that circuit's race weekend this season.
+- **Eight new driver traits:** Street fighter, Fuel saver, Team player, Sponsor magnet, Fast learner, Veteran, Rookie nerves (often fades after a season) and Mechanical sympathy. Traits now fit a driver's age, and clashing traits never go together.
+- Street circuits (Monaco, Baku, Singapore, Jeddah, Las Vegas) are marked as such.
+- Older saves keep working: pending upgrade orders become R&D projects that arrive exactly as promised.
+- New automatic test: `tests/rnd-test.mjs`. Details: [docs/versions/0.12.0.md](docs/versions/0.12.0.md).
+
+## 0.11.2
+
+- New `CONTRIBUTING.md`: the steps for every update (version, changelog, docs page, tests), with the test commands. New `AGENTS.md`/`CLAUDE.md`: the same rule for AI assistants. Linked from the README. Details: [docs/versions/0.11.2.md](docs/versions/0.11.2.md).
+
+## 0.11.1
+
+- README: an introduction to the project (what Paddock is, the end goal, where it stands, the road map) and the rule for every update.
+- New `docs/` folder: one page per version (why, what changed, files touched, how to check it, known issues), back-filled for every version since 0.1.0, plus a template for new ones. Details: [docs/versions/0.11.1.md](docs/versions/0.11.1.md).
+- No gameplay changes.
+
 ## 0.11.0
 
 - Car hitboxes: every car is now a 5.6 m by 2.0 m box on the track (new `src/game/hitbox.js`), and the race uses it to decide whether two cars can be in the same place.

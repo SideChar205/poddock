@@ -26,7 +26,11 @@ export const TYRES = {
   soft: { name: 'Soft', short: 'S', color: '#ef4444', pace: 0.012, wear: 0.0022, life: 0.38 },
   medium: { name: 'Medium', short: 'M', color: '#facc15', pace: 0.006, wear: 0.0013, life: 0.6 },
   hard: { name: 'Hard', short: 'H', color: '#f1f5f9', pace: 0, wear: 0.0008, life: 0.85 },
+  // for a wet track (how fast they are depends on how wet it is: see weather.js)
+  inter: { name: 'Intermediate', short: 'I', color: '#22c55e', pace: 0, wear: 0.001, life: 0.75, wet: true },
+  wet: { name: 'Wet', short: 'W', color: '#3b82f6', pace: 0, wear: 0.0008, life: 0.9, wet: true },
 }
+export const SLICKS = ['soft', 'medium', 'hard']
 
 export const PUSH = {
   save: { name: 'Save', pace: 0.006, wear: 0.65, risk: 0.5 },

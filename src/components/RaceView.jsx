@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { createScene, CAMERAS } from './race3d.js'
 import { createEngineSound } from './engineSound.js'
 import Traits from './Traits.jsx'
+import SetupPanel from './SetupPanel.jsx'
+import { WeatherNow } from './Weather.jsx'
 import { stepRace, command, timing, leaderLap, fmtLap } from '../game/race.js'
 import { TYRES, PUSH } from '../game/series.js'
 
@@ -33,7 +35,9 @@ const PROGRAMMES = [
 ]
 const clockText = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`
 
-export default function RaceView({ race: initial, trackDef, onFinish, debug = false }) {
+// testDay: a private test (only your cars, labelled TEST DAY); knowledgeOf(car): what the team knows about the
+// circuit's set-up right now (0..100), for the engineer's advice on the pit wall
+export default function RaceView({ race: initial, trackDef, onFinish, debug = false, testDay = false, knowledgeOf = null }) {
   const practice = !!initial.practice
   const canvasRef = useRef(null)
   const wrapRef = useRef(null)
@@ -242,7 +246,7 @@ export default function RaceView({ race: initial, trackDef, onFinish, debug = fa
       {/* top bar: lap, flag, speed, cameras */}
       <div className="race-top">
         <div className={`race-flag ${practice ? 'practice' : flag}`}>
-          {practice ? (race.done ? 'SESSION OVER' : 'FREE PRACTICE') : lights >= 0 && lights < 6 ? 'FORMATION' : flag === 'sc' ? 'SAFETY CAR' : flag === 'checkered' || flag === 'finished' ? 'CHEQUERED FLAG' : 'GREEN'}
+          {practice ? (race.done ? 'SESSION OVER' : testDay ? 'TEST DAY' : 'FREE PRACTICE') : lights >= 0 && lights < 6 ? 'FORMATION' : flag === 'sc' ? 'SAFETY CAR' : flag === 'checkered' || flag === 'finished' ? 'CHEQUERED FLAG' : 'GREEN'}
         </div>
         {practice ? (
           <div className="race-lap">
@@ -254,6 +258,7 @@ export default function RaceView({ race: initial, trackDef, onFinish, debug = fa
           </div>
         )}
         <div className="race-track">{race.track.name}</div>
+        <WeatherNow rain={race.rain ?? 0} wet={race.wet ?? 0} />
         <div className="race-controls">
           {SPEEDS.map((s) => (
             <button key={s} className={`seg-btn${speed === s ? ' on' : ''}`} onClick={() => setSpeedTo(s)} title={s === 1 ? 'Real time' : `${s} times faster`}>
@@ -514,6 +519,16 @@ export default function RaceView({ race: initial, trackDef, onFinish, debug = fa
                           <b>{c.data[k]}%</b>
                         </div>
                       ))}
+                      {c.setup && (
+                        <SetupPanel
+                          compact
+                          setup={c.setupNext ?? c.setup}
+                          pending={!!c.setupNext}
+                          track={trackDef}
+                          knowledge={knowledgeOf ? knowledgeOf(c) : 0}
+                          onChange={(s) => cmd(c.id, { setup: s })}
+                        />
+                      )}
                     </div>
                   ) : (
                   <>
@@ -594,7 +609,7 @@ export default function RaceView({ race: initial, trackDef, onFinish, debug = fa
         <div className="race-done">
           <h2>{practice ? '🏁 Session over' : `🏁 ${race.cars.find((c) => c.id === race.order[0]).driver.name} wins!`}</h2>
           <button className="btn primary big" onClick={() => onFinish(race)}>
-            {practice ? 'See the practice report' : 'See the results'}
+            {practice ? (testDay ? 'See the test report' : 'See the practice report') : 'See the results'}
           </button>
         </div>
       )}

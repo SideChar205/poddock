@@ -32,6 +32,33 @@ export const KINDS = {
       fiery: ['Okay, okay, I’m coming in!', 'Copy! Boxing now.'],
     },
   },
+  rain: {
+    first: 'team', mood: 'urgent', cooldown: 30,
+    team: ['Rain is starting to fall. Keep it on the track.', 'We have rain. Watch the braking points, it will get slippery.'],
+    driver: {
+      plain: ['Copy. I can see it on the visor.', 'Understood. It’s getting slippery.'],
+      calm: ['Okay. Feeling the grip go. I’ll be careful.', 'Copy. A few drops here. Managing it.'],
+      fiery: ['It’s raining! The car is sliding everywhere!', 'Rain! Tell me when we box!'],
+    },
+  },
+  wetTyres: {
+    first: 'team', mood: 'urgent', cooldown: 20,
+    team: ['The track is wet now. {tyre}s are the tyre. Box when you’re ready, just call it.', 'Crossover point: {tyre}s are quicker now. We are ready for you.'],
+    driver: {
+      plain: ['Copy. No grip on these.', 'Understood. I’m losing time out here.'],
+      calm: ['Okay. These tyres are done in this weather.', 'Copy. Let me know, I can come in.'],
+      fiery: ['I can’t drive on these! Get me in!', 'Box me! This is like ice!'],
+    },
+  },
+  drying: {
+    first: 'team', mood: 'info', cooldown: 20,
+    team: ['The track is drying. Slicks are quicker now. Box when you’re ready, just call it.', 'Dry line is coming. Time for slicks.'],
+    driver: {
+      plain: ['Copy. These are overheating.', 'Understood. Ready for slicks.'],
+      calm: ['Okay. The wets are going off. Let’s go to slicks.', 'Copy. Dry line is there.'],
+      fiery: ['Yes! These are melting! Slicks now!', 'About time. Get me on slicks!'],
+    },
+  },
   boxAck: {
     first: 'driver', mood: 'info', cooldown: 4,
     driver: {

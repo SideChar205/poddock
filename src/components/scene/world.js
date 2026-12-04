@@ -95,7 +95,8 @@ export function buildWorld({ scene, track, theme, inside, pitOff, pitD, cars, in
   }
 
   // ---- sky, light colours, ground ----
-  scene.add(skyDome(theme.sky[0], theme.sky[1]))
+  const sky = skyDome(theme.sky[0], theme.sky[1])
+  scene.add(sky)
   const ground = add(
     new THREE.PlaneGeometry(14000, 14000),
     new THREE.MeshStandardMaterial({ map: theme.stripes ? TX.grassTexture(theme.ground, 340) : TX.noiseTexture(theme.ground, 26, 256, 340), roughness: 1 }),
@@ -645,5 +646,5 @@ export function buildWorld({ scene, track, theme, inside, pitOff, pitD, cars, in
     if (snow) scene.add(snow)
   }
 
-  return { setLights, bends, wallOff, crews, boxOff }
+  return { setLights, bends, wallOff, crews, boxOff, sky, asphalt }
 }

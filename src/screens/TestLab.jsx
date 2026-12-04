@@ -17,6 +17,7 @@ export default function TestLab({ onStart, onBack, last }) {
       laps: 0,
       start: 'practice',
       traits: [[], []],
+      weather: 'auto',
     },
   )
   const set = (k, v) => setO((x) => ({ ...x, [k]: v }))
@@ -83,6 +84,21 @@ export default function TestLab({ onStart, onBack, last }) {
                 ['back', 'Back row'],
               ].map(([k, l]) => (
                 <button key={k} className={`seg-btn small${o.grid === k ? ' on' : ''}`} onClick={() => set('grid', k)}>
+                  {l}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="field">
+            <span>Weather</span>
+            <div className="seg">
+              {[
+                ['auto', 'Real climate'],
+                ['dry', 'Dry'],
+                ['mixed', 'Shower'],
+                ['wet', 'Wet'],
+              ].map(([k, l]) => (
+                <button key={k} className={`seg-btn small${(o.weather ?? 'auto') === k ? ' on' : ''}`} onClick={() => set('weather', k)}>
                   {l}
                 </button>
               ))}

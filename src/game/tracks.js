@@ -47,6 +47,9 @@ for (const t of CLASSIC_TRACKS) t.theme = CLASSIC_THEMES[t.id] ?? 'park'
 
 // every circuit the game knows; seasons are built from the real ones, in calendar order
 export const TRACKS = [...REAL_TRACKS, ...CLASSIC_TRACKS]
+// street circuits: walls close by, bumpy, and a soft car works best (the Street fighter trait shines here)
+const STREET = new Set(['mc-1929', 'az-2016', 'sg-2008', 'sa-2021', 'us-2023', 'monteluce'])
+for (const t of TRACKS) t.street = STREET.has(t.id)
 export const SEASON_TRACKS = REAL_TRACKS
 export const trackById = (id) => TRACKS.find((t) => t.id === id)
 

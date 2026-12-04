@@ -368,3 +368,66 @@ h1, h2, .hq-name, .logo, .tc-name, .dc-name { letter-spacing: .01em; }
 .traits { display: flex; flex-wrap: wrap; gap: 4px; }
 .trait { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: rgba(253, 224, 71, .14); color: #fde68a; white-space: nowrap; }
 .debug-hud { position: absolute; left: 250px; top: 58px; padding: 6px 10px; border-radius: 8px; background: rgba(124, 58, 237, .85); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }
+
+/* ---- 0.12.0: R&D projects, worn parts, compare chart, set-ups, test days ---- */
+.rnd-picks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.rnd-pick { display: flex; flex-direction: column; gap: 2px; text-align: left; border: 1px solid var(--line); background: rgba(255, 255, 255, .03); border-radius: 9px; padding: 7px 8px; font-size: 12px; color: inherit; cursor: pointer; }
+.rnd-pick b { font-size: 12.5px; }
+.rnd-pick:hover:not(:disabled) { border-color: #38bdf8; background: rgba(56, 189, 248, .08); }
+.rnd-pick:disabled { opacity: .45; cursor: default; }
+.rnd-pick.big { border-color: rgba(168, 85, 247, .45); }
+.rnd-active { display: flex; flex-direction: column; gap: 6px; }
+.rnd-active-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.rnd-badge { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: #22c55e; color: #052e16; }
+.rnd-log { margin-top: 14px; display: flex; flex-direction: column; gap: 4px; }
+.rnd-log-line.great b { color: #22c55e; }
+.rnd-log-line.fail b { color: #f97316; }
+.wear-part { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); }
+.wear-part:first-of-type { border-top: 0; }
+.tbl.compare .cmp-cell { min-width: 110px; }
+.tbl.compare .cmp-cell .bar { display: inline-block; width: 64px; vertical-align: middle; margin-right: 6px; }
+.history-chart { display: block; margin-top: 10px; }
+.history-chart .grid-line { stroke: rgba(255, 255, 255, .08); }
+.history-chart .axis-text { fill: #94a3b8; font-size: 11px; }
+.chart-legend { display: flex; gap: 14px; font-size: 12px; color: #cbd5e1; margin-top: 6px; }
+.chart-legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
+.setup-panel { display: flex; flex-direction: column; gap: 8px; }
+.setup-row { display: grid; grid-template-columns: 82px 64px 1fr 72px 30px; gap: 8px; align-items: center; }
+.setup-row .setup-text { grid-column: 2 / -1; margin-top: -6px; }
+.setup-row.compact { grid-template-columns: 74px auto 1fr; gap: 6px; }
+.setup-row.compact .setup-text { grid-column: auto; margin-top: 0; }
+.setup-row input[type='range'] { width: 100%; }
+.setup-end { text-align: center; }
+.setup-val { text-align: right; }
+.setup-steps { display: inline-flex; align-items: center; gap: 4px; }
+.setup-steps b { min-width: 24px; text-align: center; }
+.setup-tips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.setup-tip { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: rgba(255, 255, 255, .08); }
+.setup-tip.good { background: rgba(34, 197, 94, .18); color: #86efac; }
+.setup-tip.off { background: rgba(249, 115, 22, .18); color: #fdba74; }
+.programme .setup-panel { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, .1); }
+
+/* ---- 0.13.0: weather, reserve drivers, injuries ---- */
+.grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+.forecast { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
+.forecast .fc-day { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 10px; background: var(--panel-2); }
+.forecast .fc-icon { font-size: 20px; }
+.forecast .fc-label { color: var(--muted); font-size: 13px; }
+.forecast .fc-note { flex-basis: 100%; margin: 4px 0 0; }
+.forecast.compact { margin-top: 10px; }
+.forecast.compact .fc-day { padding: 5px 9px; }
+.weather-now { display: flex; align-items: center; gap: 7px; padding: 6px 10px; border-radius: 8px; background: rgba(10, 13, 20, .78); font-size: 13px; }
+.weather-now.wet { background: rgba(30, 64, 175, .75); }
+.weather-now .wet-bar { width: 44px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .18); overflow: hidden; display: block; }
+.weather-now .wet-bar em { display: block; height: 100%; background: #60a5fa; }
+.lineup { display: flex; flex-direction: column; gap: 8px; }
+.lineup-card { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); }
+.lineup-card.on { border-color: color-mix(in srgb, var(--c, #e11d48) 70%, transparent); }
+.lineup-card.hurt { opacity: .7; }
+.lineup-who { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+.lineup-side { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
+.lineup-tag { font-size: 12px; font-weight: 800; padding: 3px 9px; border-radius: 999px; background: rgba(255, 255, 255, .08); color: var(--muted); }
+.lineup-tag.on { background: #22c55e; color: #052e16; }
+.lineup-tag.hurt { background: #ef4444; color: #fff; }
+.card.grid-wet { border-color: #3b82f6; background: linear-gradient(180deg, rgba(37, 99, 235, .16), var(--panel)); }
+li.warn { color: #fbbf24; }

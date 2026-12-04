@@ -1,16 +1,20 @@
 import { useState } from 'react'
 import * as C from '../game/career.js'
 import { SERIES, CAREERS } from '../game/series.js'
-import { TRACKS } from '../game/tracks.js'
+import { TRACKS, SEASON_TRACKS } from '../game/tracks.js'
+import { carScore } from '../game/race.js'
 import Showroom from '../components/Showroom.jsx'
 import Helmet from '../components/Helmet.jsx'
 import Traits from '../components/Traits.jsx'
 import { carNumber } from '../components/scene/car.js'
+import { Forecast } from '../components/Weather.jsx'
+import Lineup from '../components/Lineup.jsx'
 
 const TABS = [
   ['overview', 'Overview'],
   ['drivers', 'Drivers'],
-  ['car', 'Car'],
+  ['car', 'Car & R&D'],
+  ['testing', 'Test day'],
   ['staff', 'Staff'],
   ['standings', 'Standings'],
   ['calendar', 'Calendar'],
@@ -35,7 +39,7 @@ const Stars = ({ n, max = 5 }) => (
 )
 
 // The team's headquarters: everything between races
-export default function HQ({ career: c, setCareer, onRace, onQuit }) {
+export default function HQ({ career: c, setCareer, onRace, onQuit, onTestDay }) {
   const [tab, setTab] = useState('overview')
   const series = SERIES[c.series]
   const track = C.nextTrack(c)
@@ -92,6 +96,7 @@ export default function HQ({ career: c, setCareer, onRace, onQuit }) {
         {tab === 'overview' && <Overview c={c} />}
         {tab === 'drivers' && <Drivers c={c} setCareer={setCareer} />}
         {tab === 'car' && <Car c={c} setCareer={setCareer} />}
+        {tab === 'testing' && <TestDayTab c={c} onTestDay={onTestDay} />}
         {tab === 'staff' && <Staff c={c} setCareer={setCareer} />}
         {tab === 'standings' && <Standings c={c} />}
         {tab === 'calendar' && <Calendar c={c} />}
@@ -130,7 +135,10 @@ function Overview({ c }) {
       <section className="card">
         <h3>Next race</h3>
         {track ? (
-          <TrackCard track={track} c={c} />
+          <>
+            <TrackCard track={track} c={c} />
+            {c.phase === 'season' && <Forecast weather={C.weatherFor(c)} compact />}
+          </>
         ) : (
           <p className="muted">The season is over.</p>
         )}
@@ -186,6 +194,12 @@ export function TrackCard({ track, c, laps }) {
           <dd>{track.wear > 1.1 ? 'High' : track.wear < 0.95 ? 'Low' : 'Medium'}</dd>
           <dt>Suits</dt>
           <dd>{track.power > 0.55 ? 'Power' : track.power < 0.45 ? 'Aero & handling' : 'Balanced cars'}</dd>
+          {track.street && (
+            <>
+              <dt>Type</dt>
+              <dd>Street circuit</dd>
+            </>
+          )}
         </dl>
       </div>
     </div>
@@ -290,11 +304,20 @@ const potentialText = (d) => {
 function Drivers({ c, setCareer }) {
   const [signing, setSigning] = useState(null)
   const mine = c.team.drivers.map((id) => c.drivers[id])
+  const lineup = C.raceLineup(c)
   const market = c.market.map((id) => c.drivers[id]).sort((a, b) => C.driverRating(b) - C.driverRating(a))
   const locked = c.phase === 'seasonEnd' || c.phase === 'gameover'
   return (
     <div className="stack">
-      <div className="grid-2">
+      <section className="card">
+        <h3>Race line-up</h3>
+        <p className="muted small">
+          Two drivers race, one is the reserve (paid {Math.round(C.RESERVE_PAY * 100)}% of their salary for races they sit out). When a race driver is injured the reserve steps in. You
+          can also change the line-up on each race weekend.
+        </p>
+        <Lineup c={c} lineup={lineup} onChange={(ids) => setCareer(C.setLineup(c, ids))} locked={locked} />
+      </section>
+      <div className="grid-3">
         {mine.map((d) => (
           <section key={d.id} className="card driver-card">
             <div className="dc-head">
@@ -307,6 +330,7 @@ function Drivers({ c, setCareer }) {
                   Age {d.age} · {potentialText(d)} · rating {C.driverRating(d)}
                 </div>
                 <Traits traits={d.traits} />
+                {d.injury && <div className="warn">🚑 Injured ({d.injury.what}): out for {d.injury.races} more race{d.injury.races > 1 ? 's' : ''}</div>}
               </div>
             </div>
             <DriverStats d={d} />
@@ -389,27 +413,40 @@ function Drivers({ c, setCareer }) {
 }
 
 // ---------------- Car ----------------
+const pct = (x) => `${Math.round(x * 100)}%`
 function Car({ c, setCareer }) {
   const field = c.teams
   const stat = (part) => {
     const vals = field.map((t) => t.car[part])
     return { best: Math.max(...vals), avg: vals.reduce((a, b) => a + b, 0) / vals.length }
   }
+  const open = c.phase === 'season'
+  const raced = playerCarNow(c)
   return (
     <div className="stack">
+      <div className="grid-2">
+        <section className="card">
+          <h3>Your car</h3>
+          <Showroom color={c.team.color} color2={c.team.color2} number={carNumber(c.team.drivers[0])} height={220} zoom={1.1} />
+          <p className="muted small">
+            What it races with this weekend (worn parts included): power {raced.power.toFixed(1)} · aero {raced.aero.toFixed(1)} · handling {raced.handling.toFixed(1)} · reliability{' '}
+            {raced.reliability.toFixed(1)}
+          </p>
+        </section>
+        <WornParts c={c} setCareer={setCareer} />
+      </div>
+
       <section className="card">
-        <h3>Your car</h3>
-        <Showroom color={c.team.color} color2={c.team.color2} number={carNumber(c.team.drivers[0])} height={260} zoom={1.1} />
+        <h3>R&amp;D projects</h3>
         <p className="muted small">
-          Order upgrades between races. They take a race to build, then they’re on the car. Each part gets harder (and dearer) to improve the better it is.
-          The thin marks show the field’s average and the best car.
+          Start one project per part. A quick fix is small and safe; a major redesign gives the most for the money but takes three races and can disappoint. Your car designer
+          improves the odds, and running the parts at a test day (prototype parts) halves the risk. The thin marks show the field’s average and the best car.
         </p>
         <div className="parts">
           {Object.entries(C.PARTS).map(([part, label]) => {
             const v = c.team.car[part]
             const s = stat(part)
-            const pending = c.team.upgrades.find((u) => u.part === part)
-            const cost = C.upgradeCost(c, part)
+            const proj = c.team.rnd.find((p) => p.part === part)
             return (
               <div key={part} className="part">
                 <div className="part-head">
@@ -424,27 +461,291 @@ function Car({ c, setCareer }) {
                     { label: 'Best', value: s.best },
                   ]}
                 />
-                <div className="part-foot">
-                  {pending ? (
-                    <span className="pending">
-                      +{pending.gain} arriving after round {Math.min(pending.ready, c.calendar.length)}
-                    </span>
-                  ) : (
-                    <>
-                      <span className="muted small">
-                        +{C.upgradeGain(c, part)} for {money(cost)}
-                      </span>
-                      <button className="btn small primary" disabled={c.team.budget < cost || c.phase !== 'season'} onClick={() => setCareer(C.buyUpgrade(c, part))}>
-                        Upgrade
-                      </button>
-                    </>
-                  )}
-                </div>
+                {proj ? <ProjectProgress c={c} p={proj} setCareer={setCareer} /> : (
+                  <div className="rnd-picks">
+                    {Object.entries(C.PROJECTS).map(([size, P]) => {
+                      const cost = C.projectCost(c, part, size)
+                      const odds = C.projectOdds(c, size)
+                      return (
+                        <button
+                          key={size}
+                          className={`rnd-pick ${size}`}
+                          disabled={!open || c.team.budget < cost}
+                          onClick={() => setCareer(C.startProject(c, part, size))}
+                          title={`${P.what} Risk of disappointing: ${pct(odds.fail)}. Chance of beating expectations: ${pct(odds.great)}.`}
+                        >
+                          <b>{P.name}</b>
+                          <span>+{C.projectGain(c, part, size)} · {P.races} race{P.races > 1 ? 's' : ''}</span>
+                          <span className="muted">{money(cost)} · risk {pct(odds.fail)}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
               </div>
             )
           })}
         </div>
-        {c.phase !== 'season' && <p className="muted small">Upgrades can be ordered once the season starts.</p>}
+        {!open && <p className="muted small">R&amp;D projects can be started once the season is under way.</p>}
+        {c.team.rndLog?.length > 0 && (
+          <div className="rnd-log">
+            <div className="field-label">Recent results</div>
+            {c.team.rndLog.slice(0, 5).map((l, i) => (
+              <div key={i} className={`rnd-log-line ${l.outcome}`}>
+                <span className="muted small">S{l.season} R{l.round + 1}</span> {C.PROJECTS[l.size].name}, {C.PARTS[l.part].toLowerCase()}: <b>+{l.gain}</b>{' '}
+                <span className="muted small">(expected +{l.expected}){l.outcome === 'great' ? ' · better than hoped' : l.outcome === 'fail' ? ' · disappointing' : ''}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <Compare c={c} />
+      <History c={c} />
+    </div>
+  )
+}
+const playerCarNow = (c) => C.playerCar(c)
+
+function ProjectProgress({ c, p, setCareer }) {
+  const P = C.PROJECTS[p.size]
+  const done = Math.max(0, Math.min(P.races, c.round - p.start))
+  const odds = C.projectOdds(c, p.size, p.tested)
+  const arrives = p.ready >= c.calendar.length ? 'over the winter' : `for round ${p.ready + 1}`
+  return (
+    <div className="rnd-active">
+      <div className="rnd-active-head">
+        <b>{P.name}</b> <span className="muted small">about +{p.gain}, {arrives}</span>
+        {p.tested && <span className="rnd-badge" title="Run at a test day: half the risk">tested</span>}
+      </div>
+      <i className="tl-bar">
+        <em style={{ width: `${((done + 0.15) / (P.races + 0.15)) * 100}%`, background: '#38bdf8' }} />
+      </i>
+      <div className="part-foot">
+        <span className="muted small">{p.sure ? 'Ordered before R&D projects existed: no risk' : `risk ${pct(odds.fail)} · better than hoped ${pct(odds.great)}`}</span>
+        {!p.sure && (
+          <button className="btn small" onClick={() => setCareer(C.cancelProject(c, p.id))} title="Stop it: you get half the money back">
+            Stop ({money(Math.round(p.cost / 2))} back)
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function WornParts({ c, setCareer }) {
+  return (
+    <section className="card">
+      <h3>Engine &amp; gearbox</h3>
+      <p className="muted small">
+        They wear out with every race (and test day). Past their life they cost power and make breakdowns much more likely. Fit new ones when you choose: they cost money.
+        Every season starts with fresh ones.
+      </p>
+      {Object.entries(C.WEAR_PARTS).map(([k, def]) => {
+        const p = c.team.parts?.[k] ?? { wear: 0, fitted: 0 }
+        const life = C.partLife(p)
+        const races = Math.max(0, (1 - p.wear) * def.life)
+        const cost = C.partCost(c, k)
+        return (
+          <div key={k} className="wear-part">
+            <div className="part-head">
+              <b>{def.name}</b>
+              <span className={`num ${life <= 0 ? 'neg' : ''}`}>{life > 0 ? `${pct(life)} life · about ${races.toFixed(1)} races left` : `${pct(p.wear - 1)} past its life`}</span>
+            </div>
+            <Bar value={life * 100} color={life > 0.45 ? '#22c55e' : life > 0.15 ? '#eab308' : '#ef4444'} />
+            <div className="part-foot">
+              <span className="muted small">{p.wear > 0.6 ? 'Worn: losing performance and reliability.' : def.what}</span>
+              <button className="btn small primary" disabled={c.team.budget < cost || p.wear < 0.05 || c.phase === 'gameover'} onClick={() => setCareer(C.fitNewPart(c, k))}>
+                Fit new ({money(cost)})
+              </button>
+            </div>
+          </div>
+        )
+      })}
+    </section>
+  )
+}
+
+// every team's car, part by part (sorted by how good it is at the next circuit)
+function Compare({ c }) {
+  const track = C.nextTrack(c)
+  const rows = C.allTeams(c)
+    .map((t) => ({ t, car: t.id === 'player' ? C.playerCar(c) : t.car }))
+    .map((r) => ({ ...r, score: track ? carScore(r.car, track) : (r.car.power + r.car.aero + r.car.handling) / 3 }))
+    .sort((a, b) => b.score - a.score)
+  const parts = Object.entries(C.PARTS)
+  const best = Object.fromEntries(parts.map(([p]) => [p, Math.max(...rows.map((r) => r.car[p]))]))
+  return (
+    <section className="card">
+      <h3>Compare: every car</h3>
+      <p className="muted small">{track ? `Sorted by how well each car suits the next race, ${track.name}.` : 'Sorted by overall performance.'} Your car includes worn parts.</p>
+      <table className="tbl compare">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Team</th>
+            {parts.map(([p, label]) => (
+              <th key={p}>{label}</th>
+            ))}
+            <th>{track ? 'Next race' : 'Overall'}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={r.t.id} className={r.t.id === 'player' ? 'mine' : ''}>
+              <td className="pos">{i + 1}</td>
+              <td>
+                <span className="chip" style={{ background: r.t.color }} />
+                {r.t.name}
+              </td>
+              {parts.map(([p]) => (
+                <td key={p} className="cmp-cell">
+                  <Bar value={r.car[p]} color={r.car[p] >= best[p] - 0.05 ? '#22c55e' : r.t.id === 'player' ? 'var(--c)' : '#64748b'} />
+                  <span className="num">{r.car[p].toFixed(1)}</span>
+                </td>
+              ))}
+              <td className="num">
+                <b>{r.score.toFixed(1)}</b>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  )
+}
+
+// how your car has moved against the field this season (a line chart)
+function History({ c }) {
+  const [part, setPart] = useState('overall')
+  const pts = (c.carHistory ?? []).filter((h) => h.season === c.season)
+  const val = (o) => (part === 'overall' ? (o.power + o.aero + o.handling) / 3 : o[part])
+  const series = [
+    ['best', 'Best', '#94a3b8'],
+    ['avg', 'Field average', '#64748b'],
+    ['you', 'You', c.team.color],
+  ]
+  const W = 640
+  const H = 200
+  const pad = { l: 34, r: 12, t: 12, b: 26 }
+  const all = pts.flatMap((h) => series.map(([k]) => val(h[k])))
+  const lo = Math.floor((Math.min(...all, 100) - 2) / 5) * 5
+  const hi = Math.ceil((Math.max(...all, 0) + 2) / 5) * 5
+  const n = Math.max(1, pts.length - 1)
+  const x = (i) => pad.l + (i / n) * (W - pad.l - pad.r)
+  const y = (v) => pad.t + (1 - (v - lo) / Math.max(1, hi - lo)) * (H - pad.t - pad.b)
+  const ticks = []
+  for (let v = lo; v <= hi; v += Math.max(5, Math.round((hi - lo) / 4 / 5) * 5)) ticks.push(v)
+  return (
+    <section className="card">
+      <h3>This season’s development</h3>
+      <div className="seg">
+        {[['overall', 'Overall'], ...Object.entries(C.PARTS)].map(([k, l]) => (
+          <button key={k} className={`seg-btn small${part === k ? ' on' : ''}`} onClick={() => setPart(k)}>
+            {l}
+          </button>
+        ))}
+      </div>
+      {pts.length < 2 ? (
+        <p className="muted small">The chart fills in as the season goes on (a point after every race).</p>
+      ) : (
+        <svg className="history-chart" viewBox={`0 0 ${W} ${H}`} width="100%">
+          {ticks.map((v) => (
+            <g key={v}>
+              <line x1={pad.l} x2={W - pad.r} y1={y(v)} y2={y(v)} className="grid-line" />
+              <text x={pad.l - 6} y={y(v) + 4} textAnchor="end" className="axis-text">
+                {v}
+              </text>
+            </g>
+          ))}
+          {pts.map((h, i) => (
+            <text key={i} x={x(i)} y={H - 8} textAnchor="middle" className="axis-text">
+              {h.round === 0 ? 'Start' : `R${h.round}`}
+            </text>
+          ))}
+          {series.map(([k, , color]) => (
+            <polyline key={k} fill="none" stroke={color} strokeWidth={k === 'you' ? 3 : 1.6} strokeDasharray={k === 'best' ? '5 4' : undefined} points={pts.map((h, i) => `${x(i)},${y(val(h[k]))}`).join(' ')} />
+          ))}
+          {pts.map((h, i) => (
+            <circle key={i} cx={x(i)} cy={y(val(h.you))} r={3.5} fill={c.team.color}>
+              <title>{`${h.round === 0 ? 'Start' : `After round ${h.round}`}: you ${val(h.you).toFixed(1)}, average ${val(h.avg).toFixed(1)}, best ${val(h.best).toFixed(1)}`}</title>
+            </circle>
+          ))}
+        </svg>
+      )}
+      <div className="chart-legend">
+        {series.map(([k, label, color]) => (
+          <span key={k}>
+            <i style={{ background: color }} /> {label}
+          </span>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+// ---------------- Test day ----------------
+function TestDayTab({ c, onTestDay }) {
+  const next = C.nextTrack(c)
+  const [trackId, setTrackId] = useState(next?.id ?? SEASON_TRACKS[0].id)
+  const track = trackOf(trackId)
+  const cost = C.testDayCost(c)
+  const done = c.lastTest?.season === c.season && c.lastTest?.round === c.round
+  const why = c.phase !== 'season' ? 'Test days can be booked during the season.' : done ? 'You’ve had your test day before this race: one between two races.' : c.team.budget < cost ? 'Not enough money.' : null
+  const known = Object.entries(c.testDays ?? {}).filter(([, t]) => t.season === c.season)
+  const rounds = new Set(c.calendar.filter((r) => !r.done).map((r) => r.trackId))
+  return (
+    <div className="grid-2">
+      <section className="card">
+        <h3>Book a test day</h3>
+        <p>
+          Hire any circuit for a private day: just your two cars on track. Try different wing and suspension settings and see the lap times, run the R&amp;D parts still being built
+          (prototype parts) to make them safer, and learn what set-up the circuit wants for when you race there this season.
+        </p>
+        <label className="field">
+          <span>Circuit</span>
+          <select value={trackId} onChange={(e) => setTrackId(e.target.value)}>
+            {SEASON_TRACKS.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.flag} {t.name}
+                {t.id === next?.id ? ' (next race)' : rounds.has(t.id) ? ' (on this season’s calendar)' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        {track && <TrackCard track={track} c={c} />}
+        <p className="muted small">
+          Costs {money(cost)}. It also puts about a quarter of a race on the engine and gearbox. One test day between two races.
+          {!rounds.has(trackId) && ' This circuit isn’t on your calendar this season: the set-up you find won’t be used in a race (but prototype parts still get tested).'}
+        </p>
+        {why && <p className="warn">{why}</p>}
+        <div className="wk-foot">
+          <button className="btn primary big" disabled={!!why} onClick={() => onTestDay(trackId)}>
+            Go testing →
+          </button>
+        </div>
+      </section>
+      <section className="card">
+        <h3>What you know this season</h3>
+        {known.length === 0 ? (
+          <p className="muted small">No test days yet this season.</p>
+        ) : (
+          <table className="tbl compact">
+            <tbody>
+              {known.map(([id, t]) => (
+                <tr key={id}>
+                  <td>
+                    {trackOf(id)?.flag} {trackOf(id)?.name}
+                  </td>
+                  <td className="num">{t.laps} laps</td>
+                  <td className="num">{t.knowledge}% set-up data</td>
+                  <td className="muted small">{t.best ? `wing ${t.best.wing} · susp ${t.best.susp}` : ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <p className="muted small">At a race weekend this adds to what set-up work in practice finds. With full data your engineer knows the exact best set-up.</p>
       </section>
     </div>
   )

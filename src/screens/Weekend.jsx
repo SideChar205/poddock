@@ -6,6 +6,10 @@ import RaceView, { TyreDot } from '../components/RaceView.jsx'
 import { TrackCard, MoneyLines } from './HQ.jsx'
 import Helmet from '../components/Helmet.jsx'
 import Traits from '../components/Traits.jsx'
+import SetupPanel from '../components/SetupPanel.jsx'
+import Lineup from '../components/Lineup.jsx'
+import { Forecast } from '../components/Weather.jsx'
+import { isWetTyre, weatherWord, wetPenalty } from '../game/weather.js'
 
 const money = C.fmtMoney
 const clone = (s) => ({ ...s, stops: s.stops.map((x) => ({ ...x })) })
@@ -16,7 +20,7 @@ function checkPlan(plan, laps) {
   const used = new Set([plan.start, ...plan.stops.map((s) => s.tyre)])
   const laps_ = plan.stops.map((s) => s.lap)
   const inOrder = laps_.every((l, i) => l >= 1 && l <= laps - 1 && (i === 0 || l > laps_[i - 1]))
-  return { twoTyres: used.size >= 2, inOrder }
+  return { twoTyres: used.size >= 2 || [...used].some(isWetTyre), inOrder }
 }
 
 // The race weekend: practice -> strategy -> qualifying -> the race -> results
@@ -32,16 +36,26 @@ export default function Weekend({ career: c, setCareer, onDone, test = null }) {
   const [practiceRace, setPracticeRace] = useState(null)
   const [report, setReport] = useState(null) // what practice gave each of your drivers
   const [plans, setPlans] = useState(() => [clone(presets[0]), clone(presets[1])])
+  // wing and suspension for each car (the engineers start from the best set-up a test day found, or the textbook one)
+  const [setups, setSetups] = useState(() => {
+    const s = C.startingSetup(c, C.nextTrack(c))
+    return [{ ...s }, { ...s }]
+  })
   const [grid, setGrid] = useState(null)
   const [race, setRace] = useState(null)
   const [res, setRes] = useState(null)
   const [after, setAfter] = useState(null)
   const [radioLog, setRadioLog] = useState([]) // the race's team radio, shown with the results
-  const mine = c.team.drivers.map((id) => c.drivers[id])
+  // the weekend's weather, and the two drivers who race (out of three)
+  const [weather] = useState(() => C.weatherFor(c, series.laps))
+  const [lineup, setLineup] = useState(() => C.raceLineup(c))
+  const mine = lineup.map((id) => c.drivers[id])
 
   const startPractice = () => {
-    const ent = C.entrants(c, plans)
-    setPracticeRace(createRace({ series, track, entrants: ent, seed: Math.floor(Math.random() * 1e9), practice: Math.round(baseLapTime(series, track) * 7) }))
+    const ent = C.entrants(c, plans, {}, setups, lineup)
+    setPracticeRace(
+      createRace({ series, track, entrants: ent, seed: Math.floor(Math.random() * 1e9), practice: Math.round(baseLapTime(series, track) * 7), weather: new Array(12).fill(weather.practice) }),
+    )
     setStep('practiceLive')
   }
   const endPractice = (r) => {
@@ -50,14 +64,19 @@ export default function Weekend({ career: c, setCareer, onDone, test = null }) {
     for (const car of r.cars.filter((x) => x.isPlayer))
       rep[car.id] = { data: { ...car.data }, prep: C.prepFromPractice(car.data), best: car.bestLap, pos: order.indexOf(car) + 1, laps: car.laps ?? 0 }
     setReport(rep)
+    // keep the set-ups the cars ended practice with
+    setSetups((ss) => ss.map((s, k) => {
+      const car = r.cars.find((x) => x.id === lineup[k])
+      return car ? { ...(car.setupNext ?? car.setup ?? s) } : s
+    }))
     setStep('strategy')
   }
   const playerPrep = () => Object.fromEntries(Object.entries(report ?? {}).map(([id, r]) => [id, r.prep]))
   const tyreKnow = Math.max(0, ...Object.values(report ?? {}).map((r) => r.data.tyres))
 
   const runQualifying = () => {
-    const ent = C.entrants(c, plans, playerPrep())
-    let q = qualifying({ series, track, entrants: ent, seed: Math.floor(Math.random() * 1e9) })
+    const ent = C.entrants(c, plans, playerPrep(), setups, lineup)
+    let q = qualifying({ series, track, entrants: ent, seed: Math.floor(Math.random() * 1e9), rain: weather.quali })
     // test lab: put your cars where you want them on the grid
     if (test?.grid === 'pole' || test?.grid === 'back') {
       const mineQ = q.filter((x) => ent.find((e) => e.id === x.id)?.isPlayer)
@@ -68,9 +87,10 @@ export default function Weekend({ career: c, setCareer, onDone, test = null }) {
     setStep('quali')
   }
   const startRace = () => {
-    const byId = Object.fromEntries(grid.ent.map((e) => [e.id, e]))
+    // your start tyres can still change on the grid (when it rains)
+    const byId = Object.fromEntries(grid.ent.map((e) => [e.id, e.isPlayer ? { ...e, strategy: { ...e.strategy, start: plans[lineup.indexOf(e.id)]?.start ?? e.strategy.start } } : e]))
     const ordered = grid.q.map((x) => byId[x.id])
-    setRace(createRace({ series, track, entrants: ordered, laps: series.laps, seed: Math.floor(Math.random() * 1e9) }))
+    setRace(createRace({ series, track, entrants: ordered, laps: series.laps, seed: Math.floor(Math.random() * 1e9), weather: weather.race }))
     setStep('race')
   }
   const finish = (r) => {
@@ -85,7 +105,8 @@ export default function Weekend({ career: c, setCareer, onDone, test = null }) {
 
   // separate keys: the race must not reuse the practice session's view (its start lights, camera, timers)
   if (step === 'race') return <RaceView key="race" race={race} trackDef={track} onFinish={finish} debug={!!test} />
-  if (step === 'practiceLive') return <RaceView key="practice" race={practiceRace} trackDef={track} onFinish={endPractice} debug={!!test} />
+  if (step === 'practiceLive')
+    return <RaceView key="practice" race={practiceRace} trackDef={track} onFinish={endPractice} debug={!!test} knowledgeOf={(car) => C.practiceKnowledge(c, track.id, car.data.setup)} />
 
   return (
     <div className="weekend" style={{ '--c': c.team.color, '--s': series.color }}>
@@ -120,6 +141,18 @@ export default function Weekend({ career: c, setCareer, onDone, test = null }) {
         <div className="wk-body">
           <div className="grid-2">
             <section className="card">
+              <h3>Who races this weekend</h3>
+              <Lineup c={c} lineup={lineup} onChange={setLineup} />
+              <p className="muted small">Two of your three drivers race; the reserve is paid a reserve’s fee. You can still change this on the strategy screen.</p>
+            </section>
+            <section className="card">
+              <h3>The forecast</h3>
+              <Forecast weather={weather} />
+              {weather.practice > 0 && <p className="warn">It’s wet for practice: the team runs intermediates or wets as needed.</p>}
+            </section>
+          </div>
+          <div className="grid-2">
+            <section className="card">
               <h3>The circuit</h3>
               <TrackCard track={track} c={c} laps={series.laps} />
             </section>
@@ -130,7 +163,7 @@ export default function Weekend({ career: c, setCareer, onDone, test = null }) {
               </p>
               <ul className="prog-list">
                 <li>
-                  <b>Set-up work</b>: try changes to the car. A faster car in qualifying and the race.
+                  <b>Set-up work</b>: try changes to the car. A faster car in qualifying and the race, and your engineer learns what wing and suspension the circuit wants.
                 </li>
                 <li>
                   <b>Long run</b>: laps on used tyres. Learn how they wear: less wear in the race, and exact tyre life on the strategy screen.
@@ -155,6 +188,20 @@ export default function Weekend({ career: c, setCareer, onDone, test = null }) {
 
       {step === 'strategy' && (
         <div className="wk-body">
+          <div className="grid-2">
+            <section className="card">
+              <h3>Who races</h3>
+              <Lineup c={c} lineup={lineup} onChange={setLineup} />
+            </section>
+            <section className="card">
+              <h3>The forecast</h3>
+              <Forecast weather={weather} />
+              <p className="muted small">
+                In the rain: intermediates for a damp track, full wets for standing water. If you use either in the race, you don’t have to use two different dry tyres. On race day,
+                you can still change your start tyres on the grid.
+              </p>
+            </section>
+          </div>
           {report && (
             <section className="card">
               <h3>Practice report</h3>
@@ -208,16 +255,42 @@ export default function Weekend({ career: c, setCareer, onDone, test = null }) {
                   <div key={id}>
                     <TyreDot tyre={id} /> <b>{t.name}</b>{' '}
                     <span className="muted small">
+                      {id === 'inter' ? 'for a damp or drying track · slow and wears fast when it’s dry' : id === 'wet' ? 'for heavy rain and standing water · overheats on a dry track' : (
+                      <>
                       {id === 'soft' ? 'fastest, wears quickly' : id === 'medium' ? 'the all-rounder' : 'slowest, lasts longest'} ·{' '}
                       {tyreKnow >= 50
                         ? `good for ${Math.round(t.life * series.laps * (1 / track.wear))} laps (from your long runs)`
                         : `good for roughly ${Math.max(1, Math.round(t.life * series.laps * (1 / track.wear)) - 2)}–${Math.round(t.life * series.laps * (1 / track.wear)) + 2} laps`}
+                      </>
+                      )}
                     </span>
                   </div>
                 ))}
               </div>
-              <p className="muted small">Every car must use at least two different tyres in the race, or gets a 25 second penalty.</p>
+              <p className="muted small">Every car must use at least two different dry tyres in the race, or gets a 25 second penalty (unless it runs intermediates or wets).</p>
             </section>
+          </div>
+          <div className="grid-2">
+            {mine.map((d, k) => (
+              <section key={d.id} className="card">
+                <h3 className="plan-head">
+                  <Helmet id={d.id} color={c.team.color} color2={c.team.color2} size={28} />
+                  Set-up: {d.name}
+                </h3>
+                <SetupPanel
+                  setup={setups[k]}
+                  track={track}
+                  knowledge={C.practiceKnowledge(c, track.id, report?.[d.id]?.data.setup ?? 0)}
+                  onChange={(s) => setSetups((ss) => ss.map((x, i) => (i === k ? s : x)))}
+                />
+                {k === 0 && (
+                  <p className="muted small">
+                    More wing: grip in the corners and kinder to the tyres, but slower on the straights. Street circuits like a soft car. Set-up work in practice, and a test day
+                    here, tell your engineer what this circuit wants.
+                  </p>
+                )}
+              </section>
+            ))}
           </div>
           <div className="grid-2">
             {mine.map((d, k) => (
@@ -243,8 +316,16 @@ export default function Weekend({ career: c, setCareer, onDone, test = null }) {
 
       {step === 'quali' && grid && (
         <div className="wk-body">
+          <GridConditions weather={weather} mine={mine} plans={plans} setPlans={setPlans} c={c} />
           <section className="card">
-            <h3>Qualifying: the grid</h3>
+            <h3>
+              Qualifying: the grid{' '}
+              {weather.quali > 0.12 && (
+                <span className="muted small">
+                  · {weatherWord(weather.quali)}: a wet qualifying
+                </span>
+              )}
+            </h3>
             <table className="tbl grid-tbl">
               <tbody>
                 {grid.q.map((x, i) => {
@@ -309,6 +390,15 @@ export default function Weekend({ career: c, setCareer, onDone, test = null }) {
                 <ul className="news">
                   {after.lastRace.sponsorLines.map((l) => (
                     <li key={l}>{l}</li>
+                  ))}
+                </ul>
+              )}
+              {after.lastRace.injuries?.length > 0 && (
+                <ul className="news">
+                  {after.lastRace.injuries.map((j) => (
+                    <li key={j.id} className={j.teamId === 'player' ? 'warn' : ''}>
+                      🚑 {after.drivers[j.id]?.name} ({C.teamById(after, j.teamId)?.name}) is injured: out for {j.races === 1 ? 'the next race' : `${j.races} races`}.
+                    </li>
                   ))}
                 </ul>
               )}
@@ -406,6 +496,44 @@ function PlanEditor({ driver, plan, presets, laps, onChange, color, color2 }) {
       {!check.twoTyres && <p className="warn">Only one tyre type: that’s a 25 second penalty unless you change it during the race.</p>}
       {!check.inOrder && <p className="warn">The stop laps need to be in order, between lap 1 and lap {laps - 1}.</p>}
       <p className="muted small">You can still change plans during the race: call your driver in from the pit wall at any time.</p>
+    </section>
+  )
+}
+
+// race day: what the sky is doing on the grid, and your start tyres (change them if it's raining)
+function GridConditions({ weather, mine, plans, setPlans, c }) {
+  const rain = weather.race[0] ?? 0
+  const wet = Math.min(1, rain * 1.15)
+  const best = ['soft', 'medium', 'hard', 'inter', 'wet'].reduce((a, t) => (wetPenalty(t, wet) < wetPenalty(a, wet) ? t : a), 'medium')
+  return (
+    <section className={`card${rain > 0.12 ? ' grid-wet' : ''}`}>
+      <h3>Race day: on the grid</h3>
+      <p>
+        {rain > 0.12 ? (
+          <>
+            <b>{weatherWord(rain)}</b> on the grid. The track is wet: {TYRES[best].name.toLowerCase()}s are the tyre to start on.
+          </>
+        ) : (
+          <>
+            <b>Dry</b> on the grid.{weather.forecast.race >= 40 ? ' Rain is still in the forecast: keep an eye on the radar during the race.' : ''}
+          </>
+        )}
+      </p>
+      <div className="grid-2 tight">
+        {mine.map((d, k) => (
+          <div key={d.id} className="plan-row">
+            <Helmet id={d.id} color={c.team.color} color2={c.team.color2} size={24} />
+            <span className="plan-label">{d.name.split(' ').at(-1)} starts on</span>
+            <span className="tyre-select">
+              {Object.keys(TYRES).map((t) => (
+                <button key={t} className={plans[k].start === t ? 'on' : ''} onClick={() => setPlans((ps) => ps.map((p, i) => (i === k ? { ...p, start: t } : p)))} title={TYRES[t].name}>
+                  <TyreDot tyre={t} />
+                </button>
+              ))}
+            </span>
+          </div>
+        ))}
+      </div>
     </section>
   )
 }

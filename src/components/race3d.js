@@ -13,6 +13,7 @@ import { makeCar, carNumber } from './scene/car.js'
 import { ribbon, trackIndex, TRACK_WIDTH } from './scene/ribbon.js'
 import { gearbox } from './engineSound.js'
 import { buildWorld } from './scene/world.js'
+import { createRain, createSpray, createSkyWeather } from './scene/weather.js'
 import { themeOf } from './scene/themes.js'
 
 const HALF = TRACK_WIDTH / 2
@@ -63,7 +64,8 @@ export function createScene(canvas, { trackDef, cars }) {
   scene.environmentIntensity = theme.night ? 0.18 : 0.38
   pmrem.dispose()
 
-  scene.add(new THREE.HemisphereLight(theme.hemi[0], theme.hemi[1], theme.hemi[2]))
+  const hemi = new THREE.HemisphereLight(theme.hemi[0], theme.hemi[1], theme.hemi[2])
+  scene.add(hemi)
   const sun = new THREE.DirectionalLight(theme.sun[0], theme.sun[1])
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
@@ -106,6 +108,12 @@ export function createScene(canvas, { trackDef, cars }) {
     return inside * (LANE_IN + s * (PIT_OFFSET - LANE_IN))
   }
   const world = buildWorld({ scene, track, theme, inside, pitOff, pitD, cars, index, pitOffset: PIT_OFFSET, compact })
+
+  // the weather: rain, spray, a grey sky and a wet track
+  const rainFx = createRain(scene)
+  const sprayFx = createSpray(scene)
+  const skyWeather = createSkyWeather({ scene, theme, sky: world.sky, fog, sun, hemi, asphalt: world.asphalt })
+  let weatherFirst = true
 
   // the cars
   const carObjs = new Map()
@@ -571,6 +579,14 @@ export function createScene(canvas, { trackDef, cars }) {
   function update(race, dt) {
     clock += dt
     dtNow = dt
+    const wx = skyWeather(race.rain ?? 0, race.wet ?? 0, dt, weatherFirst)
+    weatherFirst = false
+    rainFx.update(camera, wx.rain, dt, cam.mode === 'map')
+    sprayFx.update(
+      race.cars.filter((c) => !c.dnf).map((c) => ({ id: c.id, obj: carObjs.get(c.id), speed: carObjs.get(c.id)?.userData.speed ?? 0, visible: c.pitTimer <= 0 })).filter((x) => x.obj),
+      cam.mode === 'map' ? 0 : wx.wet,
+      dt,
+    )
     const stopped = {} // team id -> the car of theirs sitting in the box (and for how long)
     for (const c of race.cars) {
       const obj = carObjs.get(c.id)
