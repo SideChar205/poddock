@@ -10,3 +10,6 @@ dist
 !.env.example
 .DS_Store
 Thumbs.db
+
+# a downloaded 3D car model for local testing only (licence not cleared, real team branding): never commit
+/public/models/

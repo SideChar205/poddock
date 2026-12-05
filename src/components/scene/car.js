@@ -4,6 +4,7 @@
 // smoothly interpolated cross-sections, so there are no visible facets.
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import { makeDriver } from './driver.js'
 
 // ---- smooth bodywork ("loft") ----
 // sections: { x, w (half width), y0 (bottom), y1 (top), z (centre sideways) }, from front to back
@@ -75,7 +76,7 @@ function loft(sections, { round = 2.6, ring = 40, sub = 7, bulge = 0 } = {}) {
       const b = k * ring + ((i + 1) % ring)
       const c = (k + 1) * ring + i
       const d = (k + 1) * ring + ((i + 1) % ring)
-      idx.push(a, c, b, b, c, d)
+      idx.push(a, b, c, b, d, c)
     }
   // the very tips
   for (const [k, flip, s] of [[0, true, all[0]], [all.length - 1, false, all[all.length - 1]]]) {
@@ -84,8 +85,8 @@ function loft(sections, { round = 2.6, ring = 40, sub = 7, bulge = 0 } = {}) {
     for (let i = 0; i < ring; i++) {
       const a = k * ring + i
       const b = k * ring + ((i + 1) % ring)
-      if (flip) idx.push(centre, a, b)
-      else idx.push(centre, b, a)
+      if (flip) idx.push(centre, b, a)
+      else idx.push(centre, a, b)
     }
   }
   const geo = new THREE.BufferGeometry()
@@ -215,7 +216,11 @@ function parts() {
   shared.light = new THREE.MeshStandardMaterial({ color: '#ff2a2a', emissive: '#ff0000', emissiveIntensity: 1.6 })
   shared.visor = new THREE.MeshStandardMaterial({ color: '#0b0f19', metalness: 0.95, roughness: 0.08 })
   shared.mirror = new THREE.MeshStandardMaterial({ color: '#a9b8cc', metalness: 0.2, roughness: 0.15, emissive: '#3b4a60', emissiveIntensity: 0.4 })
-  for (const k of ['carbon', 'dark', 'rubber', 'rim', 'light', 'visor', 'mirror']) shared[k].userData.shared = true
+  shared.buttons = ['#ef4444', '#facc15', '#22c55e', '#38bdf8', '#f472b6', '#f8fafc'].map((c) => new THREE.MeshBasicMaterial({ color: c }))
+  shared.leds = ['#22c55e', '#22c55e', '#22c55e', '#ef4444', '#ef4444', '#ef4444', '#38bdf8', '#38bdf8', '#38bdf8'].map((c) => new THREE.MeshBasicMaterial({ color: c }))
+  shared.screen = new THREE.MeshBasicMaterial({ map: wheelDisplay() })
+  for (const k of ['carbon', 'dark', 'rubber', 'rim', 'light', 'visor', 'mirror', 'screen']) shared[k].userData.shared = true
+  for (const m of [...shared.buttons, ...shared.leds]) m.userData.shared = true
 
   const G = {
     chassis: loft(
@@ -225,6 +230,22 @@ function parts() {
         { x: 2.2, w: 0.15, y0: 0.15, y1: 0.41 },
         { x: 1.6, w: 0.22, y0: 0.13, y1: 0.51 },
         { x: 1.05, w: 0.3, y0: 0.11, y1: 0.6 },
+        { x: 0.55, w: 0.37, y0: 0.1, y1: 0.65 },
+        { x: -0.1, w: 0.39, y0: 0.1, y1: 0.67 },
+        { x: -0.75, w: 0.35, y0: 0.1, y1: 0.65 },
+        { x: -1.45, w: 0.23, y0: 0.12, y1: 0.53 },
+        { x: -2.0, w: 0.14, y0: 0.18, y1: 0.42 },
+        { x: -2.25, w: 0.08, y0: 0.23, y1: 0.34 },
+      ],
+      { round: 2.5, bulge: 0.08 },
+    ),
+    chassisNew: loft(
+      [
+        { x: 2.98, w: 0.06, y0: 0.2, y1: 0.31 },
+        { x: 2.7, w: 0.11, y0: 0.18, y1: 0.4 },
+        { x: 2.2, w: 0.17, y0: 0.16, y1: 0.52 },
+        { x: 1.6, w: 0.24, y0: 0.14, y1: 0.6 },
+        { x: 1.05, w: 0.3, y0: 0.12, y1: 0.66 },
         { x: 0.55, w: 0.37, y0: 0.1, y1: 0.65 },
         { x: -0.1, w: 0.39, y0: 0.1, y1: 0.67 },
         { x: -0.75, w: 0.35, y0: 0.1, y1: 0.65 },
@@ -257,11 +278,36 @@ function parts() {
       ],
       { round: 2.2 },
     ),
+    airboxNew: loft(
+      [
+        { x: -0.08, w: 0.1, y0: 0.6, y1: 0.9 },
+        { x: -0.25, w: 0.16, y0: 0.6, y1: 1.03 },
+        { x: -0.85, w: 0.14, y0: 0.56, y1: 0.92 },
+        { x: -1.5, w: 0.07, y0: 0.45, y1: 0.7 },
+        { x: -2.05, w: 0.03, y0: 0.36, y1: 0.5 },
+      ],
+      { round: 2.2 },
+    ),
     helmet: new THREE.SphereGeometry(0.17, 40, 28),
     visor: new THREE.SphereGeometry(0.173, 40, 14, -0.95, 1.9, 1.15, 0.5),
-    halo: new THREE.TorusGeometry(0.34, 0.034, 14, 56, Math.PI),
-    pillar: rbox(0.045, 0.26, 0.04, 0.018),
+    haloOld: new THREE.TorusGeometry(0.34, 0.034, 14, 56, Math.PI),
+    pillarOld: rbox(0.045, 0.26, 0.04, 0.018),
     steering: rbox(0.05, 0.13, 0.27, 0.03),
+    // the halo: a thick arch from behind the driver's shoulders, over the head, to the pillar at the front
+    halo: new THREE.TubeGeometry(
+      new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.08, 0.58, -0.3), new THREE.Vector3(0.02, 0.72, -0.31), new THREE.Vector3(0.22, 0.91, -0.3), new THREE.Vector3(0.55, 0.97, -0.19), new THREE.Vector3(0.88, 0.97, 0),
+        new THREE.Vector3(0.55, 0.97, 0.19), new THREE.Vector3(0.22, 0.91, 0.3), new THREE.Vector3(0.02, 0.72, 0.31), new THREE.Vector3(-0.08, 0.58, 0.3),
+      ]),
+      60, 0.024, 12,
+    ),
+    pillar: new THREE.CylinderGeometry(0.022, 0.03, 1, 12),
+    cockpitRim: new THREE.TorusGeometry(1, 0.1, 8, 48).rotateX(-Math.PI / 2).scale(0.43, 0.45, 0.27),
+    wheelBody: rbox(0.04, 0.12, 0.24, 0.015),
+    wheelGrip: rbox(0.05, 0.17, 0.055, 0.02),
+    wheelScreen: new THREE.PlaneGeometry(0.115, 0.063).rotateY(-Math.PI / 2),
+    led: rbox(0.006, 0.008, 0.009, 0.002),
+    button: new THREE.CylinderGeometry(0.009, 0.009, 0.008, 10).rotateZ(Math.PI / 2),
     inlet: new THREE.CircleGeometry(1, 40),
     floor: (() => {
       const s = new THREE.Shape()
@@ -288,7 +334,7 @@ function parts() {
     rearFlap: aerofoil(0.28, 0.12, 1.2, 0.08),
     beam: aerofoil(0.32, 0.14, 0.96, 0.05),
     frontPlate: rbox(0.62, 0.27, 0.03, 0.012),
-    rearPlate: rbox(0.8, 0.76, 0.035, 0.03),
+    rearPlate: rbox(0.68, 0.76, 0.035, 0.03),
     fin: rbox(0.72, 0.25, 0.025, 0.012),
     pylon: rbox(0.07, 0.18, 0.05, 0.02),
     support: rbox(0.06, 0.52, 0.05, 0.02),
@@ -316,6 +362,35 @@ function parts() {
   return shared
 }
 
+// the steering wheel's display (the same on every car: gear, speed and lap are not live)
+function wheelDisplay() {
+  const c = document.createElement('canvas')
+  c.width = 256
+  c.height = 140
+  const x = c.getContext('2d')
+  x.fillStyle = '#05070b'
+  x.fillRect(0, 0, 256, 140)
+  x.fillStyle = '#9ca3af'
+  x.font = '600 15px sans-serif'
+  x.fillText('LAP', 10, 20)
+  x.fillText('POS', 10, 82)
+  x.fillStyle = '#f8fafc'
+  x.font = '800 24px sans-serif'
+  x.fillText('1/1', 10, 46)
+  x.fillText('P1', 10, 108)
+  x.textAlign = 'center'
+  x.fillStyle = '#facc15'
+  x.font = '900 92px sans-serif'
+  x.fillText('N', 128, 92)
+  x.fillStyle = '#e5e7eb'
+  x.font = '700 24px sans-serif'
+  x.fillText('0 km/h', 128, 128)
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  t.userData.shared = true
+  return t
+}
+
 // a blurred dark patch: the contact shadow under a car
 let contactMat = null
 function contactMaterial() {
@@ -341,7 +416,7 @@ function contactMaterial() {
 // tyre compound colours (the stripe on the tyre's side)
 const COMPOUND = { soft: '#ef4444', medium: '#facc15', hard: '#f1f5f9' }
 
-export function makeCar({ color, color2, number = 1, highlight = false, detail = 'high' }) {
+export function makeCar({ color, color2, number = 1, highlight = false, detail = 'high', newCockpit = false }) {
   const S = parts()
   const G = S.geo
   const g = new THREE.Group()
@@ -358,11 +433,11 @@ export function makeCar({ color, color2, number = 1, highlight = false, detail =
 
   // bodywork
   add(G.floor, S.carbon)
-  add(G.chassis, body)
+  add(newCockpit ? G.chassisNew : G.chassis, body)
   for (const pod of G.pods) add(pod, body)
-  add(G.airbox, body)
+  add(newCockpit ? G.airboxNew : G.airbox, body)
   // livery: a stripe along the nose, the shark fin
-  add(G.stripeTop, accent, 1.6, 0.468, 0).rotation.z = -0.18
+  add(G.stripeTop, accent, 1.6, newCockpit ? 0.57 : 0.468, 0).rotation.z = newCockpit ? -0.15 : -0.18
   add(G.fin, accent, -0.98, 0.86, 0)
   // air intakes (sidepods and the airbox above the driver's head)
   for (const s of [1, -1]) {
@@ -381,19 +456,66 @@ export function makeCar({ color, color2, number = 1, highlight = false, detail =
   cockpit.rotation.x = -Math.PI / 2
   cockpit.scale.set(0.42, 0.26, 1)
   cockpit.castShadow = false
-  const helmet = add(G.helmet, accent, 0.28, 0.79, 0)
-  const visor = add(G.visor, S.visor, 0.28, 0.79, 0)
-  visor.rotation.set(0, Math.PI / 2, 0)
-  // the steering wheel (seen from the onboard camera)
-  const wheel = add(G.steering, S.carbon, 0.56, 0.66, 0)
-  wheel.rotation.z = -0.5
-  const screen = add(G.inlet, S.mirror, 0.548, 0.68, 0)
-  screen.rotation.set(0, -Math.PI / 2, 0)
-  screen.rotation.order = 'YXZ'
-  screen.scale.set(0.05, 0.028, 1)
-  const halo = add(G.halo, S.carbon, 0.42, 0.83, 0)
-  halo.rotation.set(Math.PI / 2, 0, Math.PI / 2)
-  add(G.pillar, S.carbon, 0.76, 0.74, 0).rotation.z = -0.55
+  // ON HOLD (see docs/versions/0.17.0.md): the new cockpit, driver and wheel are only built for the garage page (newCockpit)
+  if (newCockpit) {
+  add(G.cockpitRim, S.dark, 0.3, 0.68, 0) // the padded rim round the opening
+  // the steering wheel: leaning towards the driver, with the display, the shift lights and the buttons
+  const wheelTilt = new THREE.Group()
+  wheelTilt.position.set(0.66, 0.7, 0)
+  wheelTilt.rotation.z = -0.45
+  g.add(wheelTilt)
+  wheelTilt.updateMatrix()
+  const spin = new THREE.Group() // turns with the steering
+  wheelTilt.add(spin)
+  add(G.wheelBody, S.carbon, 0, 0, 0, spin)
+  add(G.wheelScreen, S.screen, -0.0215, 0.012, 0, spin).castShadow = false
+  for (let i = 0; i < 9; i++) add(G.led, S.leds[i], -0.021, 0.063, (i - 4) * 0.011, spin).castShadow = false
+  for (const s of [1, -1]) {
+    add(G.wheelGrip, S.dark, 0, -0.02, s * 0.15, spin)
+    for (let k = 0; k < 6; k++) add(G.button, S.buttons[(k + (s > 0 ? 3 : 0)) % 6], -0.022, 0.04 - Math.floor(k / 2) * 0.025, s * (0.075 + (k % 2) * 0.02), spin).castShadow = false
+  }
+  // the driver (a separate model) with the gloves on the grips
+  const driver = makeDriver(accent)
+  g.add(driver)
+  const grip = new THREE.Vector3()
+  const hold = (angle) => {
+    spin.rotation.x = angle
+    for (const s of [1, -1]) {
+      // the glove's place on the grip, turned with the wheel, then into the car's coordinates
+      const y = -0.015
+      const z = s * 0.15
+      grip.set(-0.05, y * Math.cos(angle) - z * Math.sin(angle), y * Math.sin(angle) + z * Math.cos(angle)).applyMatrix4(wheelTilt.matrix)
+      driver.userData.setHands(s, grip)
+    }
+  }
+  hold(0)
+  g.userData.setSteer = hold
+  g.userData.driver = driver
+  g.userData.eye = new THREE.Vector3(0.3, 0.8, 0) // where the driver's eyes are (for the driver's view)
+  // the halo: a thick arch over the head, with the pillar down to the nose
+  add(G.halo, S.carbon)
+  const joint = new THREE.Vector3(0.88, 0.97, 0)
+  const base = new THREE.Vector3(1.0, 0.58, 0)
+  const pillar = add(G.pillar, S.carbon, (joint.x + base.x) / 2, (joint.y + base.y) / 2, 0)
+  pillar.scale.y = joint.distanceTo(base)
+  pillar.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), joint.clone().sub(base).normalize())
+  } else {
+    // the original cockpit: the helmet, a small wheel, a thin halo arch and its pillar
+    const helmet = add(G.helmet, accent, 0.28, 0.79, 0)
+    const visor = add(G.visor, S.visor, 0.28, 0.79, 0)
+    visor.rotation.set(0, Math.PI / 2, 0)
+    const wheel = add(G.steering, S.carbon, 0.56, 0.66, 0)
+    wheel.rotation.z = -0.5
+    const screen = add(G.inlet, S.mirror, 0.548, 0.68, 0)
+    screen.rotation.set(0, -Math.PI / 2, 0)
+    screen.rotation.order = 'YXZ'
+    screen.scale.set(0.05, 0.028, 1)
+    const halo = add(G.haloOld, S.carbon, 0.42, 0.83, 0)
+    halo.rotation.set(Math.PI / 2, 0, Math.PI / 2)
+    add(G.pillarOld, S.carbon, 0.76, 0.74, 0).rotation.z = -0.55
+    void helmet
+    void visor
+  }
   // mirrors
   for (const s of [1, -1]) {
     add(G.mirrorHousing, body, 0.8, 0.73, s * 0.5)
@@ -401,9 +523,11 @@ export function makeCar({ color, color2, number = 1, highlight = false, detail =
     glass.rotation.y = -Math.PI / 2
     glass.scale.set(0.05, 0.018, 1)
     glass.castShadow = false
-    const stalk = add(G.mirrorStalk, S.carbon, 0.8, 0.68, s * 0.42)
-    stalk.scale.y = 0.15
-    stalk.rotation.x = s * 1.1
+    const from = new THREE.Vector3(0.77, 0.65, s * 0.27)
+    const to = new THREE.Vector3(0.8, 0.72, s * 0.47)
+    const stalk = add(G.mirrorStalk, S.carbon, (from.x + to.x) / 2, (from.y + to.y) / 2, (from.z + to.z) / 2)
+    stalk.scale.y = from.distanceTo(to)
+    stalk.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize())
   }
 
   // front wing: main plane, two flaps in the second colour, endplates in the main colour
@@ -415,7 +539,7 @@ export function makeCar({ color, color2, number = 1, highlight = false, detail =
     add(G.pylon, S.carbon, 2.5, 0.2, s * 0.14)
   }
   // rear wing: endplates, main plane, flap, beam wing, supports, rain light
-  for (const s of [1, -1]) add(G.rearPlate, body, -2.45, 0.86, s * 0.62)
+  for (const s of [1, -1]) add(G.rearPlate, body, -2.52, 0.86, s * 0.62)
   add(G.rearMain, S.carbon, -2.25, 0.96, 0).rotation.z = 0.12
   add(G.rearFlap, accent, -2.57, 1.11, 0).rotation.z = 0.38
   add(G.beam, S.carbon, -2.15, 0.46, 0).rotation.z = 0.1
@@ -424,7 +548,7 @@ export function makeCar({ color, color2, number = 1, highlight = false, detail =
 
   // racing numbers: on the nose (readable from the front, like the real thing) and both sides of the engine cover
   const numMat = new THREE.MeshBasicMaterial({ map: numberTexture(number, readableOn(color2), color2), transparent: true, toneMapped: false })
-  const n1 = add(G.number, numMat, 1.72, 0.508, 0)
+  const n1 = add(G.number, numMat, 1.72, newCockpit ? 0.6 : 0.508, 0)
   n1.rotation.set(-Math.PI / 2, 0, Math.PI / 2)
   n1.scale.setScalar(0.7)
   n1.castShadow = false
@@ -480,6 +604,7 @@ export function makeCar({ color, color2, number = 1, highlight = false, detail =
   // the bodywork sits low, like a real car (about 3 cm of ride height under the floor); the wheels stay on the ground
   const bodyGroup = new THREE.Group()
   bodyGroup.position.y = -0.065
+  bodyGroup.userData.codeBody = true
   for (const child of [...g.children]) if (!child.userData.wheel) bodyGroup.add(child)
   g.add(bodyGroup)
   // a soft shadow right under the car, so it always looks planted on the road
@@ -498,7 +623,7 @@ export function makeCar({ color, color2, number = 1, highlight = false, detail =
     g.userData.ring = ring
   }
   g.userData.wheels = wheels
-  g.userData.driverHead = [helmet, visor] // hidden when we look out through the driver's eyes
+  g.userData.livery = { color, color2 }
   g.userData.tyre = null
   // show the tyre compound on the stripe
   g.userData.setTyre = (t) => {

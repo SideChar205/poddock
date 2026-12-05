@@ -6,8 +6,10 @@ import SetupPanel from './SetupPanel.jsx'
 import { WeatherNow } from './Weather.jsx'
 import { stepRace, command, timing, leaderLap, fmtLap } from '../game/race.js'
 import { TYRES, PUSH } from '../game/series.js'
+import { whereIs } from '../game/location.js'
+import { trackById } from '../game/tracks.js'
 
-const SPEEDS = [1, 2, 4, 8, 16]
+const SPEEDS = [1, 2, 4, 8]
 
 export const TyreDot = ({ tyre, age }) => (
   <span className="tyre-dot" style={{ '--t': TYRES[tyre].color }} title={`${TYRES[tyre].name}${age !== undefined ? `, ${age} laps old` : ''}`}>
@@ -37,7 +39,7 @@ const clockText = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor
 
 // testDay: a private test (only your cars, labelled TEST DAY); knowledgeOf(car): what the team knows about the
 // circuit's set-up right now (0..100), for the engineer's advice on the pit wall
-export default function RaceView({ race: initial, trackDef, onFinish, debug = false, testDay = false, knowledgeOf = null }) {
+export default function RaceView({ race: initial, trackDef, onFinish, debug = false, testDay = false, knowledgeOf = null, manualStart = false, startExtra = null }) {
   const practice = !!initial.practice
   const canvasRef = useRef(null)
   const wrapRef = useRef(null)
@@ -46,6 +48,7 @@ export default function RaceView({ race: initial, trackDef, onFinish, debug = fa
   const speedRef = useRef(1)
   const [speed, setSpeed] = useState(1)
   const [camMode, setCamMode] = useState('tv')
+  const [mapFollow, setMapFollow] = useState(false) // the track map follows the car
   const [follow, setFollow] = useState(() => initial.cars.find((c) => c.isPlayer)?.id ?? initial.cars[0].id)
   const followRef = useRef(follow)
   const [snap, setSnap] = useState(0) // bumps a few times a second to redraw the timing
@@ -60,6 +63,11 @@ export default function RaceView({ race: initial, trackDef, onFinish, debug = fa
   const seenEvent = useRef(0)
   // the start: five red lights come on one by one, then all go out
   const startRef = useRef({ phase: initial.t > 0 || initial.practice ? 'racing' : 'lights', at: null, lit: 0, hold: 0.6 + Math.random() * 1.4 })
+  // manualStart (the test page): the lights wait for the Start button, and the button waits for the 3D model, so nothing runs while it loads
+  const [waiting, setWaiting] = useState(manualStart && !(initial.t > 0 || initial.practice))
+  const waitingRef = useRef(waiting)
+  waitingRef.current = waiting
+  const [modelReady, setModelReady] = useState(!manualStart)
   const [lights, setLights] = useState(initial.t > 0 || initial.practice ? -1 : 0) // -1: racing, 0..5 lit, 6: just went out
   // live numbers per car: speed, gear, revs, throttle, brake, brake temperatures
   const live = useRef({})
@@ -77,6 +85,7 @@ export default function RaceView({ race: initial, trackDef, onFinish, debug = fa
   useEffect(() => {
     const scene = createScene(canvasRef.current, { trackDef, cars: raceRef.current.cars })
     sceneRef.current = scene
+    const readyTimer = manualStart ? setInterval(() => { if (scene.modelReady()) { setModelReady(true); clearInterval(readyTimer) } }, 250) : null
     const sound = createEngineSound()
     soundRef.current = sound
     sound?.setMuted(mutedRef.current)
@@ -97,7 +106,9 @@ export default function RaceView({ race: initial, trackDef, onFinish, debug = fa
       last = now
       const race = raceRef.current
       const st = startRef.current
-      if (st.phase === 'lights') {
+      if (st.phase === 'lights' && waitingRef.current) {
+        st.at = null
+      } else if (st.phase === 'lights') {
         if (st.at === null) st.at = now
         const el = (now - st.at) / 1000 - 0.8
         const lit = Math.max(0, Math.min(5, Math.floor(el / 0.9) + 1))
@@ -133,13 +144,19 @@ export default function RaceView({ race: initial, trackDef, onFinish, debug = fa
         l.rpm = t.rpm
         l.throttle = t.throttle
         l.brake01 = t.brake
+        l.d = t.d
+        l.wheel = t.wheel
+        l.wheelsOff = t.wheelsOff
+        l.hasLimits = t.hasLimits
+        l.front = t.front
+        l.curve = t.curve
       }
       // the engine you hear is the car the camera follows (closer cameras are louder)
       if (sound) {
         const fc = race.cars.find((c) => c.id === followRef.current)
         const l = live.current[followRef.current]
         const mode = scene.mode
-        const near = { onboard: 1, driver: 1, cockpit: 1, rear: 0.9, chase: 0.75, tv: 0.4, heli: 0.25, map: 0.12 }[mode] ?? 0.5
+        const near = { cockpit: 1, onboard: 1, rear: 0.9, chase: 0.75, tv: 0.4, heli: 0.25, map: 0.12 }[mode] ?? 0.5
         if (st.phase === 'lights') sound.update({ rpm: 7000 + Math.random() * 3500, throttle: 0.5, kmh: 0, near })
         else if (fc && l) sound.update({ rpm: l.rpm, throttle: l.throttle, kmh: l.kmh, near, running: !fc.dnf && !(fc.finished && l.kmh < 5) })
       }
@@ -157,6 +174,7 @@ export default function RaceView({ race: initial, trackDef, onFinish, debug = fa
     }
     raf = requestAnimationFrame(loop)
     return () => {
+      clearInterval(readyTimer)
       cancelAnimationFrame(raf)
       ro.disconnect()
       scene.dispose()
@@ -214,7 +232,7 @@ export default function RaceView({ race: initial, trackDef, onFinish, debug = fa
   const chooseCam = (m) => {
     setCamMode(m)
     // the cockpit cameras need the bottom of the screen: fold the telemetry away (the ▴ button brings it back)
-    if (m === 'onboard' || m === 'driver' || m === 'cockpit' || m === 'rear') setCompact(true)
+    if (m === 'cockpit' || m === 'onboard' || m === 'rear') setCompact(true)
     sceneRef.current?.setCamera(m)
   }
   const toggleMute = () => {
@@ -290,6 +308,18 @@ export default function RaceView({ race: initial, trackDef, onFinish, debug = fa
               {label}
             </button>
           ))}
+          {camMode === 'map' && (
+            <button
+              className={`seg-btn${mapFollow ? ' on' : ''}`}
+              onClick={() => {
+                setMapFollow(!mapFollow)
+                sceneRef.current?.setMapFollow(!mapFollow)
+              }}
+              title="Make the map follow the car (drag to move it, scroll to zoom, double-click to reset)"
+            >
+              {mapFollow ? '📍 Following' : '📍 Follow car'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -300,6 +330,12 @@ export default function RaceView({ race: initial, trackDef, onFinish, debug = fa
         </div>
       )}
 
+      {waiting && (
+        <div className="manual-start">
+          {startExtra}
+          <button className="btn" disabled={!modelReady} onClick={() => setWaiting(false)}>{modelReady ? 'Start race ▶' : 'Loading the 3D model…'}</button>
+        </div>
+      )}
       {/* the start lights */}
       {lights >= 0 && (
         <div className={`start-lights${lights === 6 ? ' out' : ''}`}>
@@ -370,6 +406,21 @@ export default function RaceView({ race: initial, trackDef, onFinish, debug = fa
           <div className="sp-name">
             <span className="sp-pos">P{rows.find((r) => r.car.id === follow)?.pos}</span> {followed.driver.name}
           </div>
+          {(() => {
+            const w = whereIs(trackById(race.track.id), fl.d ?? 0)
+            return w && <div className="sp-where" title="Where this car is on the circuit">📍 {w.label} <em>S{w.sector}</em></div>
+          })()}
+          {fl.hasLimits && (
+            <div className={`sp-limits ${fl.wheelsOff >= 4 ? 'off' : fl.wheelsOff > 0 ? 'part' : 'on'}`} title="Whether the car's four tyres are on the tarmac">
+              {fl.wheelsOff >= 4 ? '⛔ OFF TRACK' : fl.wheelsOff > 0 ? `⚠ ${fl.wheelsOff} tyre${fl.wheelsOff > 1 ? 's' : ''} off` : '✅ On track'}
+            </div>
+          )}
+          {Math.abs(fl.wheel ?? 0) >= 0 && fl.wheel !== undefined && (
+            <div className="sp-wheel" title="Steering wheel angle (the wheel turns about ten times the front wheels' angle; lock about 135 degrees each way)">
+              🎛 Wheel <b>{(() => { const d = Math.round((-(fl.wheel ?? 0) * 180) / Math.PI); return (d > 0 ? '+' : '') + d })()}°</b> {Math.abs(fl.wheel) < 0.035 ? 'straight' : fl.wheel > 0 ? 'left' : 'right'}
+              <em>front {(Math.abs((fl.front ?? 0) * 180) / Math.PI).toFixed(1)}°</em>
+            </div>
+          )}
           <div className="sp-rpm">
             {Array.from({ length: 15 }, (_, i) => {
               const lit = (fl.rpm ?? 0) >= 6000 + i * 430

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { makeCar } from './scene/car.js'
+import { dressCar } from './scene/carModel.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 
 // A car on a slowly turning stand, in a little studio: used on the menus to show off your livery.
@@ -96,6 +97,8 @@ export default function Showroom({ color, color2, number = 7, height = 260, spin
     car.userData.setTyre('soft')
     st.holder.add(car)
     st.car = car
+    // the 3D model file replaces the code-built car (which stays only if the file is missing)
+    dressCar(car, { color, color2 })
   }, [color, color2, number, zoom])
 
   return (

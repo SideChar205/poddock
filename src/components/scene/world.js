@@ -109,7 +109,7 @@ export function buildWorld({ scene, track, theme, inside, pitOff, pitD, cars, in
   const asphalt = add(ribbon(track, 0, 1, HALF, -HALF, { y: 0.03, uvScale: 28, samples: 3000 }), new THREE.MeshStandardMaterial({ map: TX.asphaltTexture(), roughness: 0.86 }))
   asphalt.material.map.wrapS = THREE.ClampToEdgeWrapping
   // a bridge (a circuit that crosses itself): the road is lifted by the ribbons, here are its concrete edge and the piers
-  if (track.bridge) {
+  if (track.bridge && !track.bridge.table) {
     const br = track.bridge
     const f0 = br.at - br.half - br.ramp
     const f1 = br.at + br.half + br.ramp
@@ -352,6 +352,7 @@ export function buildWorld({ scene, track, theme, inside, pitOff, pitD, cars, in
   }
 
   // ---- the pits: lane, pit wall, garages in team colours, a control tower ----
+  const pitFrom = scene.children.length
   const pitLane = add(
     ribbon(track, 0, pitD, (f) => pitOff(f) + inside * 4.5, (f) => pitOff(f) - inside * 4.5, { y: 0.035, uvScale: 14 }),
     new THREE.MeshStandardMaterial({ map: TX.noiseTexture([82, 84, 90], 16, 128, 1), roughness: 0.85 }),
@@ -434,6 +435,7 @@ export function buildWorld({ scene, track, theme, inside, pitOff, pitD, cars, in
   const tower = compact ? new THREE.Object3D() : add(new THREE.CylinderGeometry(5, 6, 26, 8), new THREE.MeshStandardMaterial({ map: TX.windowsTexture('#f1f5f9', '#0f172a'), roughness: 0.5 }), { cast: true })
   const towerOff = buildingOff + inside * 24
   tower.position.set(tp.x + tp.nx * towerOff, 13, tp.y + tp.ny * towerOff)
+  const pitObjs = scene.children.slice(pitFrom)
   // the pit lane's own surroundings stay clear of trees and buildings
 
   // ---- grandstands: across from the pits, and on the outside of the biggest corners ----
@@ -470,6 +472,7 @@ export function buildWorld({ scene, track, theme, inside, pitOff, pitD, cars, in
     g.position.set(x, 0, z)
     // the stand faces the track: its local -z (the front row) points towards the track
     g.rotation.y = Math.atan2(p.nx * side, p.ny * side)
+    g.userData.scenery = true
     scene.add(g)
     return true
   }
@@ -682,5 +685,5 @@ export function buildWorld({ scene, track, theme, inside, pitOff, pitD, cars, in
     if (snow) scene.add(snow)
   }
 
-  return { setLights, bends, wallOff, crews, boxOff, sky, asphalt }
+  return { setLights, bends, wallOff, crews, boxOff, sky, asphalt, pitObjs }
 }

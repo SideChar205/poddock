@@ -120,6 +120,13 @@ export default function Title({ onContinue, onNew, onLab }) {
         <button className="btn lab-btn" onClick={onLab} title="Try any circuit with a maxed-out test team. Nothing is saved.">
           🧪 Test lab
         </button>
+        {/* test branch only: the garage (the 3D car model, the driver's eyes, a solo run on any circuit) */}
+        <a className="btn lab-btn" href="/?garage=1" style={{ textDecoration: 'none', color: 'inherit', display: 'inline-block', marginLeft: 10 }} title="The car sitting still, the 3D model file, and a solo run on any circuit. Nothing is saved.">
+          🔧 Garage
+        </a>
+        <a className="btn lab-btn" href="/?explore=1" style={{ textDecoration: 'none', color: 'inherit', display: 'inline-block', marginLeft: 10 }} title="Fly a free camera round any circuit, with or without a car. Nothing is saved.">
+          🗺 Explore tracks
+        </a>
         <div className="version">
           v{__APP_VERSION__} <span className="beta">BETA</span>
         </div>

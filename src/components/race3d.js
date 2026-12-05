@@ -9,17 +9,19 @@ import { pointAt } from '../game/geometry.js'
 import { distanceAt, speedAt } from '../game/profile.js'
 import { trackGeometry } from '../game/tracks.js'
 import { PIT_LANE, PIT_LIMIT_MS } from '../game/race.js'
+import { dressCar, carModel, eyeOf, steerFront } from './scene/carModel.js'
+import { addScenery, sceneryOf, snapHeights } from './scene/sceneryModel.js'
 import { makeCar, carNumber } from './scene/car.js'
 import { ribbon, trackIndex, TRACK_WIDTH } from './scene/ribbon.js'
-import { bridgeHeight } from '../game/elevation.js'
+import { bridgeHeight, roadSlope } from '../game/elevation.js'
 import { gearbox } from './engineSound.js'
 import { buildWorld } from './scene/world.js'
 import { createRain, createSpray, createSkyWeather } from './scene/weather.js'
 import { themeOf } from './scene/themes.js'
-import { buildCockpit } from './scene/cockpit.js'
 import { buildSafetyCar } from './scene/safetyCar.js'
 
 const HALF = TRACK_WIDTH / 2
+// a circuit made from a 3D model has its own road width: cars and the racing line are squeezed to fit on it
 
 // which side of the track is the inside (the pit lane goes there)
 function insideSign(track) {
@@ -36,19 +38,20 @@ function insideSign(track) {
 export const CAMERAS = [
   ['tv', 'TV'],
   ['chase', 'Chase'],
-  ['onboard', 'Onboard'],
-  ['driver', 'Driver'],
   ['cockpit', 'Cockpit'],
+  ['onboard', 'Onboard'],
   ['rear', 'Rear'],
   ['heli', 'Heli'],
   ['map', 'Track map'],
 ]
-const IN_CAR = { onboard: true, driver: true, cockpit: true, rear: true }
+const IN_CAR = { cockpit: true, onboard: true, rear: true }
 
 // ---------- the scene ----------
 export function createScene(canvas, { trackDef, cars }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+  // the track map: drag to move it, the wheel to zoom, double-click to reset (set up below, once the camera exists)
+  const mapInput = { drag: null }
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFSoftShadowMap
   renderer.toneMapping = THREE.ACESFilmicToneMapping
@@ -61,12 +64,10 @@ export function createScene(canvas, { trackDef, cars }) {
   const fog = new THREE.Fog(theme.sky[1], theme.fog[0], theme.fog[1])
   scene.fog = fog
   const camera = new THREE.PerspectiveCamera(45, 1, 0.5, 12000)
-  scene.add(camera) // (the cockpit view hangs the wheel and halo on it)
-  const cockpit = buildCockpit()
+  scene.add(camera)
   const safety = buildSafetyCar() // the Mercedes-AMG GT 63 PRO 4MATIC+, out in front of the field behind the safety car
   scene.add(safety)
   const sc3 = { on: false, lead: 0 }
-  camera.add(cockpit.group)
   // soft reflections of a bright sky on the cars' paint (and a little fill light everywhere)
   const pmrem = new THREE.PMREMGenerator(renderer)
   const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
@@ -105,7 +106,7 @@ export function createScene(canvas, { trackDef, cars }) {
   const natural = insideSign(track)
   const roomIn = room(natural)
   const roomOut = room(-natural)
-  const inside = roomOut > roomIn + 8 ? -natural : natural
+  const inside = trackDef.pitSide ?? (roomOut > roomIn + 8 ? -natural : natural) // a circuit made from a 3D model says which side its pits are on (+1: right of the way the cars go)
   const compact = Math.max(roomIn, roomOut) < 28
   const PIT_OFFSET = compact ? 17 : 24 // how far the pit lane is from the track centre
   const pitD = distanceAt(track, PIT_LANE) // where the pit lane ends (share of the distance)
@@ -117,7 +118,18 @@ export function createScene(canvas, { trackDef, cars }) {
     const s = e * e * (3 - 2 * e)
     return inside * (LANE_IN + s * (PIT_OFFSET - LANE_IN))
   }
+  const sceneBefore = scene.children.length
   const world = buildWorld({ scene, track, theme, inside, pitOff, pitD, cars, index, pitOffset: PIT_OFFSET, compact })
+
+  // a circuit with a 3D scenery model (Suzuka version 2): the model takes the place of the code-built scenery
+  let sceneryRoot = null
+  let sceneryDone = !trackDef.v2 // false until the circuit's 3D model has loaded (or failed to)
+  // the model has its own pit lane: none of the original one stays
+  if (trackDef.v2) addScenery(scene, trackDef.v2, sceneryOf(scene, sceneBefore, world.sky)).then((r) => {
+    sceneryRoot = r
+    sceneryDone = true
+    if (r && trackDef.v2.road && track.bridge?.table) snapHeights(r, trackDef.v2.road, track.bridge.table, (f) => { const p = pointAt(track, f); return { x: p.x, z: p.y } })
+  })
 
   // the weather: rain, spray, a grey sky and a wet track
   const rainFx = createRain(scene)
@@ -149,6 +161,8 @@ export function createScene(canvas, { trackDef, cars }) {
     scene.add(obj)
     carObjs.set(c.id, obj)
   }
+  // LOCAL TEST: a 3D model file (public/models/car.glb) for the cars close to the camera; without the file nothing changes
+  for (const o of carObjs.values()) dressCar(o, o.userData.livery)
 
   // ---------- the racing line ----------
   // signed curvature (left turns positive), smoothed; the line swings to the outside before a corner,
@@ -189,6 +203,8 @@ export function createScene(canvas, { trackDef, cars }) {
     }
     lineOff = out
   }
+  const ROAD_HALF = trackDef.roadHalf ?? HALF
+  const RK = ROAD_HALF / HALF
   const racingLine = (d) => {
     const x = (((d % 1) + 1) % 1) * NL
     const i = Math.floor(x) % NL
@@ -198,7 +214,7 @@ export function createScene(canvas, { trackDef, cars }) {
 
   // the rubbered-in racing line: a slightly darker band where the cars run
   {
-    const geo = ribbon(track, 0, 1, (f) => racingLine(f) + 1.4, (f) => racingLine(f) - 1.4, { y: 0.036, samples: 2400 })
+    const geo = ribbon(track, 0, 1, (f) => racingLine(f) * RK + 1.4 * RK, (f) => racingLine(f) * RK - 1.4 * RK, { y: 0.036, samples: 2400 })
     const rubber = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.16, depthWrite: false }))
     rubber.renderOrder = 1
     scene.add(rubber)
@@ -357,7 +373,7 @@ export function createScene(canvas, { trackDef, cars }) {
     const weave = c.chasing && !c.move && c.lap > 0 ? Math.sin(clock * 0.9 + (c.grid ?? 0) * 2.3) * 0.7 * straight : 0
     // drivers don't all take the same line: some use more of the track, some less
     const style = 0.82 + ((((c.grid ?? 1) * 37) % 10) / 10) * 0.32
-    let want = racingLine(d) * lineW * style + own + weave + (c.off ?? c.lane * 3.4) + grid
+    let want = (racingLine(d) * lineW * style + own + weave + (c.off ?? c.lane * 3.4) + grid) * RK
     // in the pit entry or exit lane, alongside the track
     const inLane = c.entering || c.merging
     if (inLane) want = inside * LANE_IN
@@ -372,7 +388,7 @@ export function createScene(canvas, { trackDef, cars }) {
       const cur = obj.userData.off ?? want
       const step = travel * STEER + dtNow * 0.05
       off = cur + Math.max(-step, Math.min(step, want - cur))
-      const edge = inLane || Math.abs(cur) > HALF - 1.1 ? LANE_IN + 0.5 : HALF - 1.1
+      const edge = inLane || Math.abs(cur) > ROAD_HALF - 1.1 ? LANE_IN + 0.5 : ROAD_HALF - 1.1
       off = Math.max(-edge, Math.min(edge, off))
       obj.userData.off = off
     }
@@ -458,7 +474,7 @@ export function createScene(canvas, { trackDef, cars }) {
   scene.add(mapLayer)
 
   // ---------- cameras ----------
-  const cam = { mode: 'tv', target: null, tvAt: null, smoothPos: new THREE.Vector3(), smoothLook: new THREE.Vector3(), first: true, shake: 0 }
+  const cam = { mode: 'tv', target: null, tvAt: null, smoothPos: new THREE.Vector3(), smoothLook: new THREE.Vector3(), first: true, shake: 0, free: { x: 0, y: 3, z: 0, yaw: 0, pitch: 0, fov: 70 }, hideCars: false, mapZoom: 1, mapX: 0, mapZ: 0, mapFollow: false }
   let viewW = 1600
   const v3 = (x, y, z) => new THREE.Vector3(x, y, z)
   const setFov = (fov, near = 0.5) => {
@@ -468,6 +484,36 @@ export function createScene(canvas, { trackDef, cars }) {
       camera.updateProjectionMatrix()
     }
   }
+  const onDown = (e) => {
+    if (cam.mode === 'map') mapInput.drag = { x: e.clientX, y: e.clientY }
+  }
+  const onMove = (e) => {
+    const d = mapInput.drag
+    if (!d || cam.mode !== 'map') return
+    const rect = canvas.getBoundingClientRect()
+    const t = Math.tan((45 / 2) * (Math.PI / 180))
+    const w = mapBox.maxX - mapBox.minX
+    const h = mapBox.maxZ - mapBox.minZ
+    const height = Math.max(h / 2 / t, w / 2 / t / camera.aspect) * 1.32 * cam.mapZoom
+    const perPx = (2 * height * t * camera.aspect) / Math.max(1, rect.width) // metres on the ground for each pixel
+    cam.mapX -= (e.clientX - d.x) * perPx
+    cam.mapZ -= (e.clientY - d.y) * perPx
+    mapInput.drag = { x: e.clientX, y: e.clientY }
+  }
+  const onUp = () => (mapInput.drag = null)
+  const onWheel = (e) => {
+    if (cam.mode !== 'map') return
+    e.preventDefault()
+    cam.mapZoom = Math.max(0.08, Math.min(1.6, cam.mapZoom * Math.exp(e.deltaY * 0.0012)))
+  }
+  const onDouble = () => {
+    if (cam.mode === 'map') (cam.mapX = cam.mapZ = 0), (cam.mapZoom = cam.mapFollow ? 0.3 : 1)
+  }
+  canvas.addEventListener('pointerdown', onDown)
+  window.addEventListener('pointermove', onMove)
+  window.addEventListener('pointerup', onUp)
+  canvas.addEventListener('wheel', onWheel, { passive: false })
+  canvas.addEventListener('dblclick', onDouble)
   function updateCamera(race, dt, time) {
     const target = race.cars.find((c) => c.id === cam.target) ?? race.cars[0]
     const obj = carObjs.get(target.id)
@@ -477,16 +523,26 @@ export function createScene(canvas, { trackDef, cars }) {
     let look = pos.clone()
     let snap = false // cockpit cameras follow the car exactly
     const pose = carPose(target)
-    if (cam.mode === 'map') {
+    if (cam.mode === 'free') {
+      // the track explorer's free camera: where it is and which way it looks are set from outside (cam.free)
+      const f = cam.free
+      setFov(f.fov, 0.1)
+      want = v3(f.x, f.y, f.z)
+      look = v3(f.x + Math.cos(f.yaw) * Math.cos(f.pitch), f.y + Math.sin(f.pitch), f.z + Math.sin(f.yaw) * Math.cos(f.pitch))
+      snap = true
+    } else if (cam.mode === 'map') {
       // straight down over the middle of the circuit, high enough to fit it all on screen
       setFov(45)
       const w = mapBox.maxX - mapBox.minX
       const h = mapBox.maxZ - mapBox.minZ
       const tanHalf = Math.tan((45 / 2) * (Math.PI / 180))
-      const height = Math.max(h / 2 / tanHalf, w / 2 / tanHalf / camera.aspect) * 1.32
+      const height = Math.max(h / 2 / tanHalf, w / 2 / tanHalf / camera.aspect) * 1.32 * cam.mapZoom // (the wheel zooms)
       const visibleW = 2 * height * tanHalf * camera.aspect
-      const cx = (mapBox.minX + mapBox.maxX) / 2 - (125 / Math.max(800, viewW)) * visibleW
-      const cz = (mapBox.minZ + mapBox.maxZ) / 2 + height * 0.07
+      // the middle of the map, or the car when following; dragging moves it from there
+      const midX = cam.mapFollow ? pos.x : (mapBox.minX + mapBox.maxX) / 2
+      const midZ = cam.mapFollow ? pos.z : (mapBox.minZ + mapBox.maxZ) / 2
+      const cx = midX - (cam.mapFollow ? 0 : (125 / Math.max(800, viewW)) * visibleW) + cam.mapX
+      const cz = midZ + (cam.mapFollow ? 0 : height * 0.07) + cam.mapZ
       want = v3(cx, height, cz + height * 0.12)
       look = v3(cx, 0, cz)
     } else if (cam.mode === 'heli') {
@@ -513,21 +569,19 @@ export function createScene(canvas, { trackDef, cars }) {
       snap = true
     } else if (IN_CAR[cam.mode]) {
       obj.updateMatrixWorld()
-      if (cam.mode === 'onboard') {
+      if (cam.mode === 'cockpit') {
+        // the driver's own eyes: inside the helmet, looking down the nose of the car (the same point as the garage's driver's-eyes view)
+        const t = carModel()
+        const eye = t ? eyeOf(t.wheelAt) : { x: 0.3, y: 0.8 }
+        setFov(78, 0.02)
+        want = obj.localToWorld(v3(eye.x, eye.y, 0))
+        look = obj.localToWorld(v3(eye.x + 30, eye.y - 1.5, 0))
+      } else if (cam.mode === 'onboard') {
         // the classic TV onboard: the camera on top of the car, just behind the driver's helmet, looking over the halo and the nose
         setFov(58, 0.02)
         want = obj.localToWorld(v3(-0.12, 1.2, 0))
         look = obj.localToWorld(v3(16, 0.42, 0))
-      } else if (cam.mode === 'cockpit') {
-        // the driver's seat with the whole cockpit in front (see scene/cockpit.js): wheel, halo, mirrors, tyres
-        setFov(68, 0.02)
-        want = obj.localToWorld(v3(0.3, 0.86, 0))
-        look = obj.localToWorld(v3(30, 0.8, 0))
-      } else if (cam.mode === 'driver') {
-        // the driver's own eyes (the helmet is hidden): halo pillar in the middle, mirrors either side
-        setFov(74, 0.02)
-        want = obj.localToWorld(v3(0.33, 0.9, 0))
-        look = obj.localToWorld(v3(30, 0.42, 0))
+
       } else {
         // looking backwards from the top of the engine cover: see who's chasing
         setFov(62, 0.02)
@@ -593,7 +647,8 @@ export function createScene(canvas, { trackDef, cars }) {
     // a little shake at speed (more over the kerbs), on the cameras fixed to the car
     if (cam.mode === 'chase' || IN_CAR[cam.mode]) {
       // road buzz (fast and small) plus the car moving on its suspension (slower)
-      const amt = (speed / 90) ** 2 * (cam.mode === 'chase' ? 0.03 : 0.012)
+      // (inside the car the dashboard is close to the lens, so even a centimetre of buzz looks like the whole car shaking: far less there)
+      const amt = (speed / 90) ** 2 * (cam.mode === 'chase' ? 0.03 : 0.0025)
       camera.position.y += Math.sin(time * 47) * amt + Math.sin(time * 83) * amt * 0.6 + Math.sin(time * 7.3) * amt * 0.8
       camera.position.x += Math.sin(time * 61) * amt * 0.5
     }
@@ -607,14 +662,8 @@ export function createScene(canvas, { trackDef, cars }) {
       while (turn > Math.PI) turn -= 2 * Math.PI
       while (turn < -Math.PI) turn += 2 * Math.PI
       cam.roll = (cam.roll ?? 0) * 0.9 + Math.max(-0.05, Math.min(0.05, turn * 0.25 * (speed / 60))) * 0.1
-      if (cam.mode === 'cockpit') {
-        const t = telemetryOf(target)
-        const sc = race.cars.indexOf(target)
-        cockpit.setColor(target.color)
-        cockpit.update({ steer: turn * 4, kmh: t.kmh, gear: t.gear, rev: (t.rpm - 6500) / 5500, drs: !!target.drs, lap: Math.min(race.laps, target.lap + 1), laps: race.laps, pos: (race.order?.indexOf(target.id) ?? sc) + 1, ers: (target.ers ?? 50) / 100 }, dt)
-      } else camera.rotateZ(cam.mode === 'rear' ? -cam.roll : cam.roll)
+      camera.rotateZ(cam.mode === 'rear' ? -cam.roll : cam.roll)
     }
-    cockpit.group.visible = cam.mode === 'cockpit'
     const onMap = cam.mode === 'map'
     scene.fog = onMap ? null : fog
     mapLayer.visible = onMap
@@ -624,8 +673,10 @@ export function createScene(canvas, { trackDef, cars }) {
       o.userData.dot.visible = onMap && !race.cars.find((c) => c.id === id)?.dnf
       o.userData.dot.scale.setScalar(dotScale)
       // a car right in front of the lens (not the one we follow) would fill the screen: hide it
-      o.visible = onMap || (id === target.id && cam.mode !== 'cockpit') || o.position.distanceTo(camera.position) > (inCar ? 2.5 : 6) // (in the cockpit view your own car is the cockpit)
-      for (const part of o.userData.driverHead) part.visible = !(cam.mode === 'driver' && id === target.id)
+      o.visible = !cam.hideCars && (onMap || id === target.id || o.position.distanceTo(camera.position) > (inCar ? 2.5 : 6)) // (your own car always shows; other cars right in front of the lens are hidden)
+      // the 3D model file (if loaded) replaces the code-built car everywhere except the track map
+      o.userData.setNear?.(!onMap)
+      o.userData.setDriver?.(true, cam.mode === 'cockpit' && id === target.id)
       // the marker ring under your cars: useful from a distance, in the way close up
       if (o.userData.ring) o.userData.ring.visible = !(id === target.id && (cam.mode === 'chase' || inCar))
     }
@@ -722,10 +773,18 @@ export function createScene(canvas, { trackDef, cars }) {
       const before = obj.position.clone()
       // on the jacks while the crew change the tyres
       const lift = pose.stage === 'stop' && !pose.plan.startStop && pose.stopT > 0.25 && pose.stopT < pose.plan.stationary - 0.25 ? 0.09 : 0
-      obj.position.set(pose.x, 0.03 + lift + (pose.pit ? 0 : bridgeHeight(track.bridge, pose.d)), pose.z) // the asphalt is 3 cm above the ground (and on a bridge, up on it)
+      obj.position.set(pose.x, 0.03 + lift + (pose.pit && !track.bridge?.table ? 0 : bridgeHeight(track.bridge, pose.d)), pose.z) // the asphalt is 3 cm above the ground (and on a bridge, up on it)
       if (!pose.plan?.startStop && (pose.stage === 'stop' || (pose.pit && pose.plan && Math.abs(pose.d * L - pose.plan.box) < 30))) stopped[c.teamId] = { car: c, obj, pose }
       const yaw = -Math.atan2(pose.dy, pose.dx)
-      // turn smoothly (no snapping)
+      obj.userData.roadSlope = roadSlope(track.bridge, pose.d, L)
+      // track limits: how many of the four tyres are on the model's tarmac (circuits made from a model only)
+      const onRoad = sceneryRoot?.userData.onRoad
+      if (onRoad && !pose.pit) {
+        const fx = Math.cos(yaw), fz = -Math.sin(yaw), sx = Math.sin(yaw), sz = Math.cos(yaw)
+        let off = 0
+        for (const [a, s] of [[1.75, 0.85], [1.75, -0.85], [-1.75, 0.85], [-1.75, -0.85]]) if (!onRoad(pose.x + fx * a + sx * s, obj.position.y, pose.z + fz * a + sz * s)) off++
+        obj.userData.wheelsOff = off
+      } else obj.userData.wheelsOff = 0
       let d = yaw - obj.rotation.y
       while (d > Math.PI) d -= 2 * Math.PI
       while (d < -Math.PI) d += 2 * Math.PI
@@ -738,7 +797,48 @@ export function createScene(canvas, { trackDef, cars }) {
       const still = moved < 1e-5
       const entryU = c.entering ? Math.max(0, Math.min(1, (pose.d - (1 - 330 / L)) / (330 / L))) : 0
       const simV = still ? 0 : pose.pit ? PIT_LIMIT_MS : speedAt(track, pose.d) * lapScale(race) * (race.sc ? 0.62 : 1) * (c.lap === 0 ? Math.min(1, 0.25 + Math.max(0, c.progress) * 40) : 1) * (1 - 0.45 * entryU)
+      const prevSpeed = obj.userData.speed
       obj.userData.speed = obj.userData.speed * 0.85 + simV * 0.15
+      // the 3D model file (if on this car) comes alive: the front wheels steer into the corners, the body leans in them and dives
+      // under braking / squats under power. The road ahead gives the steering; speed and the change of speed give the rest.
+      const um = obj.userData
+      if (um.model) {
+        const ahead = 14
+        const pa = pointAt(track, pose.d + ahead / L)
+        let dpsi = Math.atan2(pa.dy, pa.dx) - Math.atan2(pose.dy, pose.dx)
+        while (dpsi > Math.PI) dpsi -= 2 * Math.PI
+        while (dpsi < -Math.PI) dpsi += 2 * Math.PI
+        // the curvature, positive for a left turn (rad per metre), eased so the road's small wobbles do not shake the steering or the body
+        um.leftA = (um.leftA ?? 0) + (-dpsi / ahead - (um.leftA ?? 0)) * Math.min(1, dt * 5)
+        const left = Math.abs(um.leftA) < 0.0006 ? 0 : um.leftA - Math.sign(um.leftA) * 0.0006 // nothing on a straight
+        const clamp = (v, m) => Math.max(-m, Math.min(m, v))
+        // ---- the steering: what a driver's hands do
+        // The front wheels need the angle that follows the corner they are in (Ackermann: atan(wheelbase x curvature)); the steering
+        // wheel turns RATIO times that, up to its lock (about 135 degrees each way). Hands are not instant: the wheel is a damped spring
+        // that chases the wanted angle, and it can only be turned so fast (about 5 rad/s, like a quick driver), so it sweeps into a
+        // corner, holds, and unwinds on the exit without twitching. On a straight it sits dead centre.
+        const RATIO = 10
+        const LOCK = 2.35 // the wheel's travel each way, radians
+        const wanted = clamp(Math.atan(3.55 * left) * RATIO, LOCK)
+        const sw = (um.sw ??= { a: 0, v: 0 })
+        const OMEGA = 15 // how quickly the hands follow (rad/s): about 0.07 s to react
+        const MAXRATE = 5 // the fastest the wheel is turned (rad/s)
+        const steps = Math.min(24, Math.max(1, Math.ceil(dt / 0.008)))
+        const h = dt / steps
+        for (let i = 0; i < steps; i++) {
+          const acc = OMEGA * OMEGA * (wanted - sw.a) - 2 * OMEGA * sw.v
+          sw.v = clamp(sw.v + acc * h, MAXRATE)
+          sw.a = clamp(sw.a + sw.v * h, LOCK)
+        }
+        um.steerA = sw.a / RATIO // the front wheels' real angle follows the steering wheel
+        steerFront(um.steers, um.steerA)
+        um.turnWheel?.(sw.a)
+        const v = um.speed
+        um.rollA = (um.rollA ?? 0) + (clamp(v * v * left * 0.0011, 0.05) - (um.rollA ?? 0)) * Math.min(1, dt * 5)
+        um.pitchA = (um.pitchA ?? 0) + (clamp(((um.speed - prevSpeed) / Math.max(dt, 1e-3)) * 0.0007, 0.03) - (um.pitchA ?? 0)) * Math.min(1, dt * 5)
+        um.model.rotation.x = um.rollA
+        um.model.rotation.z = um.pitchA + (um.roadSlope ?? 0) // the hill is added at once, not smoothed: a smoothed slope lags behind the road and a wheel would dip into it
+      }
     }
     // pit crews: they run out to the box when their car comes in, and back to the garage when it leaves
     for (const [teamId, crew] of Object.entries(world.crews)) {
@@ -767,7 +867,39 @@ export function createScene(canvas, { trackDef, cars }) {
       })
     }
     updateCamera(race, dt, clock)
+    mirrorViews(race)
     renderer.render(scene, camera)
+  }
+
+  // the mirrors: from each mirror, a small picture of the road behind is drawn into its glass (one mirror each frame, only while the
+  // camera is in the car; the shadows are kept from the main picture)
+  const mirrorCam = new THREE.PerspectiveCamera(32, 2, 0.4, 600)
+  let mirrorTurn = 0
+  function mirrorViews(race) {
+    if (cam.mode !== 'cockpit' && cam.mode !== 'onboard') return
+    const obj = carObjs.get((race.cars.find((c) => c.id === cam.target) ?? race.cars[0]).id)
+    const list = obj?.userData.mirrors
+    if (!list || !obj.visible || !obj.userData.model?.visible) return
+    const m = list[mirrorTurn++ % list.length]
+    if (!m.rt) {
+      m.rt = new THREE.WebGLRenderTarget(256, 128)
+      m.mat.map = m.rt.texture
+      m.mat.color.set('#ffffff')
+      m.mat.needsUpdate = true
+    }
+    obj.updateMatrixWorld(true)
+    mirrorCam.position.copy(obj.localToWorld(m.at.clone().add(new THREE.Vector3(-0.1, 0, 0))))
+    mirrorCam.lookAt(obj.localToWorld(m.at.clone().add(new THREE.Vector3(-30, 0.4, m.side * 5)))) // back and a little outward
+    mirrorCam.updateMatrixWorld(true)
+    const hid = list.map((q) => q.mesh)
+    for (const q of hid) q.visible = false // not the glass itself
+    const sh = renderer.shadowMap.autoUpdate
+    renderer.shadowMap.autoUpdate = false
+    renderer.setRenderTarget(m.rt)
+    renderer.render(scene, mirrorCam)
+    renderer.setRenderTarget(null)
+    renderer.shadowMap.autoUpdate = sh
+    for (const q of hid) q.visible = true
   }
 
   function resize(w, h) {
@@ -778,6 +910,11 @@ export function createScene(canvas, { trackDef, cars }) {
   }
 
   function dispose() {
+    canvas.removeEventListener('pointerdown', onDown)
+    window.removeEventListener('pointermove', onMove)
+    window.removeEventListener('pointerup', onUp)
+    canvas.removeEventListener('wheel', onWheel)
+    canvas.removeEventListener('dblclick', onDouble)
     renderer.dispose()
     envTex.dispose()
     scene.traverse((o) => {
@@ -805,22 +942,40 @@ export function createScene(canvas, { trackDef, cars }) {
     const moving = v > 1
     const throttle = !moving ? 0 : c.pitTimer > 0 ? 0.3 : accel > 0.4 ? 1 : accel < -3 ? 0 : 0.55 + Math.random() * 0.1
     const brake = !moving || c.pitTimer > 0 ? 0 : Math.max(0, Math.min(1, -accel / 38))
-    return { kmh, gear, rpm, throttle, brake, d: pose.d }
+    // the steering: the wheel's angle (radians, left positive), the front wheels' real angle and the corner's curvature
+    const sw = obj?.userData.sw?.a ?? 0
+    return { kmh, gear, rpm, throttle, brake, d: pose.d, wheel: sw, front: sw / 10, curve: obj?.userData.leftA ?? 0, wheelsOff: obj?.userData.wheelsOff ?? 0, hasLimits: !!sceneryRoot?.userData.onRoad }
   }
 
   return {
     update,
+    threeScene: scene,
     resize,
     dispose,
     setLights: world.setLights,
+    modelReady: () => sceneryDone,
     telemetryOf,
+    // for the track explorer: a point on the track (x, y up, z, and the way the track runs) and the circuit's own details
+    trackAt: (f) => {
+      const q = ((f % 1) + 1) % 1
+      const p = pointAt(track, q)
+      return { x: p.x, y: bridgeHeight(track.bridge, q), z: p.y, yaw: Math.atan2(p.dy, p.dx) }
+    },
+    trackInfo: track.info ?? null,
     get mode() {
       return cam.mode
     },
     setCamera: (mode) => {
       cam.mode = mode
+      cam.mapX = cam.mapZ = 0
       cam.first = true
       cam.tvAt = null
+    },
+    // the track map: follow the car (zoomed in) or show the whole circuit; dragging pans and the wheel zooms either way
+    setMapFollow: (on) => {
+      cam.mapFollow = on
+      cam.mapX = cam.mapZ = 0
+      cam.mapZoom = on ? 0.3 : 1
     },
     follow: (id) => {
       cam.target = id

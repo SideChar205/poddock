@@ -147,6 +147,9 @@ export default function TestLab({ onStart, onBack, last }) {
         <button className="btn primary big" onClick={() => onStart(o, C.testCareer(o))}>
           Start the test weekend
         </button>
+        <a className="btn" href="/?garage=1" style={{ marginTop: 8, display: 'block', textAlign: 'center', textDecoration: 'none', color: 'inherit' }}>
+          🔧 Garage: the car stopped, the 3D model, a solo run on any circuit
+        </a>
       </div>
     </div>
   )

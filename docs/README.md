@@ -15,6 +15,7 @@ The full steps, with the test commands, are in [CONTRIBUTING.md](../CONTRIBUTING
 
 | Version | Date | What it was about |
 |---|---|---|
+| [0.18.0](versions/0.18.0.md) | 2026-12-05 | Circuits from 3D models, on-track indicator, steering |
 | [0.17.0](versions/0.17.0.md) | 2026-12-04 | Pit limit, cockpit camera, safety car |
 | [0.16.0](versions/0.16.0.md) | 2026-12-04 | Suzuka and its bridge, race screen on small windows |
 | [0.15.0](versions/0.15.0.md) | 2026-12-04 | Shanghai, official laps, Test lab split |

@@ -72,7 +72,7 @@ export function createRace({ series, track, entrants, laps = raceLaps(series, tr
     practice: practice > 0,
     session: practice,
     laps,
-    track: { id: track.id, name: track.name, length: track.length, power: track.power, overtaking: track.overtaking, wear: track.wear, street: !!track.street, official: !!track.official },
+    track: { id: track.id, name: track.name, length: track.length, power: track.power, overtaking: track.overtaking, wear: track.wear, street: !!track.street, official: !!track.official, noPit: !!track.v2 }, // noPit: a circuit from a 3D model has no pit lane in the game yet (the model's own is not wired in)
     series: { id: series.id, pitLoss: series.pitLoss, speed: series.speed },
     baseLap: baseLapTime(series, track),
     sectors: sectorShares(track), // where sectors 2 and 3 start (share of the lap time)
@@ -934,7 +934,7 @@ export function stepRace(race, seconds) {
       if (running(car) && car.pitTimer <= 0 && !race.checkered) {
         const f0 = frac(prevProg)
         const f1 = frac(car.progress)
-        if (f1 >= race.pitEntry && (f0 < race.pitEntry || f1 < f0) && car.progress > 0.5 && !car.pitNext) {
+        if (f1 >= race.pitEntry && (f0 < race.pitEntry || f1 < f0) && car.progress > 0.5 && !car.pitNext && !race.track.noPit) {
           if (race.practice) {
             if (car.boxNext) car.pitNext = { reason: '' }
           } else {
@@ -974,7 +974,7 @@ export function command(race, id, cmd) {
     car.order = cmd.order // 'attack' | 'defend' | 'hold' | null
     if (was !== (cmd.order ?? null)) say(race, car, cmd.order ?? 'raceOn')
   }
-  if (cmd.box !== undefined) {
+  if (cmd.box !== undefined && !race.track.noPit) {
     const was = car.boxNext
     car.boxNext = cmd.box // a tyre name, or null to cancel
     if (cmd.box) say(race, car, 'boxAck', { tyre: TYRES[cmd.box].name })

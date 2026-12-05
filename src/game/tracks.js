@@ -6,6 +6,8 @@ import { REAL_TRACKS } from './realTracks.js'
 import { OFFICIAL_TRACKS, REPLACED_BY_OFFICIAL } from './officialTracks.js'
 import { buildTrack } from './geometry.js'
 import { speedProfile, shareAt } from './profile.js'
+import { SUZUKA_V2 } from './suzukaV2Data.js'
+import { MELBOURNE_V2 } from './melbourneV2Data.js'
 
 // the original made-up circuits (still here so older saves load)
 export const CLASSIC_TRACKS = [
@@ -57,7 +59,62 @@ for (const t of TRACKS) t.street = STREET.has(t.id)
 // (an official circuit with nothing to replace is simply added to the end)
 export const SEASON_TRACKS = [...REAL_TRACKS.map((t) => OFFICIAL_TRACKS.find((o) => o.replaces === t.id) ?? t), ...OFFICIAL_TRACKS.filter((o) => !o.replaces)]
 export { REPLACED_BY_OFFICIAL }
-export const trackById = (id) => TRACKS.find((t) => t.id === id)
+// TEST (local): Suzuka version 2 is the 3D model's own circuit (public/models/suzuka.glb): the racing line, the road's height and all the scenery
+// come from the model, nothing of the original Suzuka's road is used (the turn numbers, sectors and DRS zones are kept as shares of the lap).
+// It is not on any calendar; it opens from the Explorer and the Garage. The original Suzuka is untouched.
+// `v2` is where the model file sits (see suzukaV2Data.js, which was traced from the model's road).
+export const SUZUKA_V2_ID = 'jp-1987-v2'
+let suzukaV2Cache = null
+// the road's height at equal steps of distance along the lap (the traced points are not exactly evenly spaced)
+function heightsByDistance(d) {
+  const n = d.pts.length
+  const cum = [0]
+  for (let i = 1; i <= n; i++) cum.push(cum[i - 1] + Math.hypot(d.pts[i % n][0] - d.pts[i - 1][0], d.pts[i % n][1] - d.pts[i - 1][1]))
+  const out = []
+  let j = 0
+  for (let k = 0; k < n; k++) {
+    const x = (k / n) * cum[n]
+    while (cum[j + 1] < x) j++
+    const t = (x - cum[j]) / (cum[j + 1] - cum[j] || 1)
+    out.push(d.heights[j % n] + (d.heights[(j + 1) % n] - d.heights[j % n]) * t)
+  }
+  return out
+}
+// a circuit made from a 3D model's own road (the traced points d, the model file and where it sits): see suzukaV2 and melbourneV2
+function modelCircuit(baseId, d, cfg) {
+  const base = TRACKS.find((t) => t.id === baseId) ?? SEASON_TRACKS.find((t) => t.id === baseId)
+  if (!base) return undefined
+  // the game smooths the traced points (real: true) and then stretches the lap to `length` about its centre: take the stretch out (length =
+  // what the smoothed curve measures) so the lap keeps its true size, and find the centre to move the model by
+  const sm = smoothLayout(d.pts)
+  const per = Math.ceil(3000 / sm.length)
+  const probe = buildTrack(sm, 1000, 3000)
+  const k = Math.hypot(probe.pts[per][0] - probe.pts[0][0], probe.pts[per][1] - probe.pts[0][1]) / Math.hypot(sm[1][0] - sm[0][0], sm[1][1] - sm[0][1])
+  const rawLength = 1000 / k
+  const centre = [sm[0][0] - probe.pts[0][0] / k, sm[0][1] - probe.pts[0][1] / k]
+  return {
+    ...base, id: cfg.id, name: cfg.name, real: true, points: d.pts, length: rawLength,
+    bridge: { table: heightsByDistance(d).map((h) => h + (cfg.heightAdd ?? 0)) }, // (the model is moved by cfg.y: the road's heights move with it) roadHalf: d.half, pitSide: cfg.pitSide ?? 1, // half the model's asphalt width (m); the road's height all round the lap
+    v2: { road: cfg.road, url: cfg.url, rotY: cfg.rotY, scale: cfg.scale, x: cfg.x - centre[0], y: cfg.y, z: cfg.z - centre[1] },
+  }
+}
+export function suzukaV2() {
+  return (suzukaV2Cache ??= modelCircuit('jp-1987', SUZUKA_V2, {
+    id: SUZUKA_V2_ID, name: 'Suzuka (version 2: 3D model)', pitSide: 1, road: ['Object_74', 'Object_69', 'Object_67', 'Object_15', 'Object_119', 'Object_121'],
+    url: '/models/suzuka.glb', rotY: 0.68366, scale: 1.0111, x: -23.6, y: -10.65, z: 69.5,
+  }))
+}
+// TEST (local): Albert Park version 2, the same for public/models/melbourne.glb ("Melbourne" by Dave Love on Sketchfab, CC-BY 4.0: CREDIT NEEDED
+// before this ships). The model is used as it is in the file (no rotation or scale); the road is flat, about 124 m below the model's own zero.
+export const MELBOURNE_V2_ID = 'au-1996-v2'
+let melbourneV2Cache = null
+export function melbourneV2() {
+  return (melbourneV2Cache ??= modelCircuit('au-1996', MELBOURNE_V2, {
+    id: MELBOURNE_V2_ID, name: 'Albert Park (version 2: 3D model)', pitSide: 1, road: ['Object_87', 'Object_38', 'Object_36'],
+    url: '/models/melbourne.glb', rotY: 0, scale: 1, x: 0, y: 124.6, z: 0, heightAdd: 124.6,
+  }))
+}
+export const trackById = (id) => TRACKS.find((t) => t.id === id) ?? (id === SUZUKA_V2_ID ? suzukaV2() : id === MELBOURNE_V2_ID ? melbourneV2() : undefined)
 // the laps of a race here: an official circuit runs its official race distance, any other the laps of the series
 export const raceLaps = (series, track) => (track?.official && track.facts?.laps) || series.laps
 
